@@ -406,6 +406,7 @@ window.initReader = async function (sessionData) {
   if (cloud) cloudPush(cloud);
 
   zoomMultiplier = 1.0;
+  resetZoomLayout();   // a new book always starts at fit-to-width
   activeSubjectId = sessionData.subjectId || sessionData.subjectName || 'course_doc';
   activeStudentId = sessionData.studentId || 'guest';
   migrateLegacyStorage(sessionData.subjectName);
@@ -553,6 +554,7 @@ window.initReader = async function (sessionData) {
     buildPagePlaceholders(pagesList);
     setupPageObserver();
     initToolbarToggle();
+    initPinchZoom();
     startScrollTracking();
 
     preloadEnabled = true;
@@ -816,7 +818,7 @@ window.initReader = async function (sessionData) {
      One empty box per page. A page is drawn only while it is near the screen.
      ========================================== */
   function estimatedPageHeight() {
-    return Math.round(layoutWidth * zoomMultiplier * pageHeightRatio);
+    return layoutWidth * zoomMultiplier * pageHeightRatio;   // not rounded: rounding made pages drift apart by ~1px each
   }
 
   function buildPagePlaceholders(pagesList) {
@@ -832,6 +834,7 @@ window.initReader = async function (sessionData) {
       wrapper.dataset.rendered = 'false';
       wrapper.style.position = 'relative';
       wrapper.style.minHeight = `${height}px`;
+      wrapper.style.height = `${height}px`;   // fixed: a drawn page and its placeholder are exactly the same height
       wrapper.innerHTML = `<p class="page-placeholder">Page ${pageNum}</p>`;
       pageWrappers.push(wrapper);
       fragment.appendChild(wrapper);
@@ -851,8 +854,9 @@ window.initReader = async function (sessionData) {
     wrapper.dataset.isRendering = 'true';
 
     try {
-      // 2. Clear out any artifacts (duplicate canvases, note buttons) from previous renders
-      wrapper.innerHTML = '';
+      // 2. Build the new page off-screen and swap it in when it is drawn. A page that is being redrawn after a
+      //    zoom keeps showing its old (stretched) picture meanwhile, so there is never a blank frame.
+      const stage = document.createDocumentFragment();
 
       // 3. Locate which physical chunk holds this logical page
       const chunk = documentChunks.find(c => globalPageNum >= c.startPage && globalPageNum <= c.endPage);
@@ -879,12 +883,15 @@ window.initReader = async function (sessionData) {
       const localPageNum = (globalPageNum - chunk.startPage) + 1;
       const page = await chunk.docInstance.getPage(localPageNum);
 
-      const dpr = window.devicePixelRatio || 1;
-      const effectiveScale = baseFitScale * zoomMultiplier;
+      const zoomAtStart = zoomMultiplier;
+      const effectiveScale = baseFitScale * zoomAtStart;
       const viewport = page.getViewport({ scale: effectiveScale });
+      // zoomed-in pages would need huge canvases (phones run out of memory): lower the sharpness only when needed
+      const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)));
 
       wrapper.style.width = `${viewport.width}px`;
       wrapper.style.minHeight = `${viewport.height}px`;
+      wrapper.style.height = `${viewport.height}px`;
 
       // 6. Standard UI Canvas Generation
       const pdfCanvas = document.createElement('canvas');
@@ -898,7 +905,7 @@ window.initReader = async function (sessionData) {
 
       context.scale(dpr, dpr);
       pdfCanvas.oncontextmenu = () => false;
-      wrapper.appendChild(pdfCanvas);
+      stage.appendChild(pdfCanvas);
 
       // 7. Draw overlay & setup notes
       const drawCanvas = document.createElement('canvas');
@@ -910,7 +917,7 @@ window.initReader = async function (sessionData) {
         pointerEvents: isPenActive ? 'auto' : 'none', cursor: 'crosshair', touchAction: isPenActive ? 'none' : 'auto'
       });
 
-      wrapper.appendChild(drawCanvas);
+      stage.appendChild(drawCanvas);
       attachDrawingEvents(drawCanvas, globalPageNum);
 
       // 8. Notes UI 
@@ -946,12 +953,22 @@ window.initReader = async function (sessionData) {
         notePanel.classList.toggle('hidden');
       });
 
-      wrapper.appendChild(noteTrigger);
-      wrapper.appendChild(notePanel);
+      stage.appendChild(noteTrigger);
+      stage.appendChild(notePanel);
 
       await page.render({ canvasContext: context, viewport }).promise;
       page.cleanup();
-      
+
+      wrapper.innerHTML = '';
+      wrapper.appendChild(stage);
+      if (zoomAtStart !== zoomMultiplier) {
+        // the zoom changed while this page was drawing: draw it again at the new size
+        wrapper.dataset.rendered = 'false';
+        setTimeout(() => {
+          if (wrapper.dataset.rendered === 'false' && visiblePages.has(globalPageNum)) renderSinglePage(globalPageNum, wrapper);
+        }, 0);
+        return;
+      }
       wrapper.dataset.rendered = 'true';
       if (!visiblePages.has(globalPageNum)) unloadOffscreenCanvas(wrapper); // scrolled away while drawing
 
@@ -1250,11 +1267,315 @@ function jumpToPage(target) {
     await reRenderLoadedPages();
   });
 
+  /* ==========================================
+     PINCH + DOUBLE-TAP ZOOM
+     While the fingers move, only #pdf-pages-list is moved with a CSS transform (fast, no re-render).
+     When they lift (or on a double-tap) commitZoom() makes the zoom real in ONE step:
+       1. the list gets its true wider/narrower width and every page slot is scaled by the same factor,
+       2. the scroll position is set so the page point that was under the fingers is under them again
+          (measured on that page itself, so errors in other pages can never add up),
+       3. a transform is applied that makes the new layout look exactly like the picture the person was
+          just looking at, then it eases to "none" (the FLIP technique). Nothing is predicted, so the
+          scroll limits of the browser can never cause a jump.
+     Pages on screen keep their old picture (stretched) until the sharp one is ready.
+     ========================================== */
+  const PINCH_MIN = 1.0;
+  const PINCH_MAX = 3.0;
+  const PINCH_SNAP = 1.12;            // letting go below this zoom returns to fit-to-width
+  const DOUBLE_TAP_ZOOM = 2.5;
+  const DOUBLE_TAP_MS = 300;          // time allowed between the two taps
+  const DOUBLE_TAP_SLOP = 40;         // distance allowed between the two taps (px)
+  const TAP_MOVE_SLOP = 12;           // a finger that moves further than this is scrolling, not tapping
+  const ZOOM_ANIM_MS = 260;
+  const NO_TAP_SELECTOR = '.page-note-trigger, .page-note-panel, textarea, input, button, a';
+  const MAX_CANVAS_PIXELS = isLowEndMobile ? 8e6 : 16e6;
+  let pinchBound = false;
+  let pinch = null;                   // pinch in progress
+  let pinchFrame = 0;
+  let pinchHold = false;              // one finger is still down after a pinch: ignore it until it lifts too
+  let zoomAnim = null;                // settle animation in progress
+  let tapTrack = null;                // the single touch that may turn out to be a tap
+  let lastTap = null;
+  let lastTouchEnd = 0;
+  let toolbarTapTimer = 0;
+
+  const pinchClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const pinchDistance = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+
+  // The list's width follows the zoom, and the container scrolls sideways when the pages are wider than the screen
+  function applyZoomLayout() {
+    const list = document.getElementById('pdf-pages-list');
+    const vc = document.getElementById('viewer-container');
+    if (!list || !vc) return;
+    const zoomed = zoomMultiplier > 1.001;
+    list.style.width = zoomed ? `${zoomMultiplier * 100}%` : '100%';
+    list.style.overflowAnchor = 'none';                 // the browser must not move the scroll behind our back
+    vc.style.overflowX = zoomed ? 'auto' : '';
+    vc.style.overflowY = zoomed ? 'hidden' : '';        // up/down scrolling stays with the page
+    vc.style.alignItems = zoomed ? 'flex-start' : '';   // centred items would hide their left half when wider than the screen
+    if (!zoomed) vc.scrollLeft = 0;
+  }
+
+  function cancelZoomAnimation() {
+    if (!zoomAnim) return;
+    const a = zoomAnim;
+    zoomAnim = null;
+    try { a.cancel(); } catch (e) { /* already finished */ }
+    const list = document.getElementById('pdf-pages-list');
+    if (list) { list.style.transformOrigin = ''; list.style.willChange = ''; }
+  }
+
+  function resetZoomLayout() {
+    cancelZoomAnimation();
+    pinch = null;
+    pinchHold = false;
+    tapTrack = null;
+    lastTap = null;
+    if (pinchFrame) { cancelAnimationFrame(pinchFrame); pinchFrame = 0; }
+    const vc = document.getElementById('viewer-container');
+    if (vc) {
+      vc.style.overflowX = '';
+      vc.style.overflowY = '';
+      vc.style.alignItems = '';
+      vc.scrollLeft = 0;
+    }
+    updateZoomLabel();
+  }
+
+  // Which page point is at screen position (x, y)? Stored as "page + how far down it" so it survives any resize.
+  function zoomAnchorAt(x, y) {
+    const list = document.getElementById('pdf-pages-list');
+    if (!list || !pageWrappers.length) return null;
+    let lo = 0;
+    let hi = pageWrappers.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pageWrappers[mid].getBoundingClientRect().bottom < y) lo = mid + 1;
+      else hi = mid;
+    }
+    const wrapper = pageWrappers[lo];
+    const r = wrapper.getBoundingClientRect();
+    const lr = list.getBoundingClientRect();
+    return {
+      wrapper,
+      frac: r.height ? pinchClamp((y - r.top) / r.height, 0, 1) : 0,
+      ox: x - lr.left,      // sideways position inside the list
+      oy: y - lr.top
+    };
+  }
+
+  /* Make a zoom real and ease from what was on screen to the final state.
+     v = { startZoom, anchor, s (scale that was on screen, relative to startZoom), vx, vy (where the anchor
+           point is on screen right now), vcLeft } */
+  function commitZoom(newZoom, v, animate) {
+    const list = document.getElementById('pdf-pages-list');
+    const vc = document.getElementById('viewer-container');
+    if (!list || !vc || !v.anchor) return;
+    cancelZoomAnimation();
+    list.style.transform = '';
+    list.style.transformOrigin = '';
+    list.style.willChange = '';
+
+    const s = newZoom / v.startZoom;
+    zoomMultiplier = newZoom;
+    applyZoomLayout();
+    updateZoomLabel();
+
+    // every page slot changes by the same factor, so no page changes its proportions
+    const est = estimatedPageHeight();
+    pageWrappers.forEach((wrapper) => {
+      const prev = parseFloat(wrapper.style.height);
+      const h = prev ? prev * s : est;
+      wrapper.style.minHeight = `${h}px`;
+      wrapper.style.height = `${h}px`;
+      wrapper.style.width = '';
+    });
+
+    // the page point that was under the fingers goes back under the fingers
+    const root = document.documentElement;
+    const prevBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';   // the site uses smooth scrolling; this jump must be instant
+    vc.scrollLeft = v.anchor.ox * s - (v.vx - v.vcLeft);
+    const r = v.anchor.wrapper.getBoundingClientRect();
+    window.scrollTo(window.scrollX, window.scrollY + r.top + v.anchor.frac * r.height - v.vy);
+    root.style.scrollBehavior = prevBehavior;
+
+    // pages near the screen are redrawn sharp at the new size; the others are freed
+    const margin = isLowEndMobile ? 1000 : 1500;
+    [...visiblePages].forEach((pageNum) => {
+      const wrapper = pageWrappers[pageNum - 1];
+      if (!wrapper || wrapper.dataset.rendered !== 'true') return;
+      const pr = wrapper.getBoundingClientRect();
+      if (pr.top > window.innerHeight + margin || pr.bottom < -margin) {
+        unloadOffscreenCanvas(wrapper);
+      } else {
+        wrapper.dataset.rendered = 'false';   // the old picture stays until the new one replaces it
+        renderSinglePage(pageNum, wrapper);
+      }
+    });
+    updateCurrentPage();
+
+    // FLIP: show the new layout exactly like the picture just seen, then ease it into place
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || reduce || !list.animate) return;
+    const lr = list.getBoundingClientRect();
+    const ar = v.anchor.wrapper.getBoundingClientRect();
+    const ax = v.vcLeft + v.anchor.ox * s - vc.scrollLeft;      // where the anchor really ended up
+    const ay = ar.top + v.anchor.frac * ar.height;
+    const k = v.s / s;
+    const dx = v.vx - ax;
+    const dy = v.vy - ay;
+    if (Math.abs(k - 1) < 0.002 && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;   // already identical: nothing to ease
+
+    list.style.transformOrigin = `${ax - lr.left}px ${ay - lr.top}px`;
+    list.style.willChange = 'transform';
+    const anim = list.animate(
+      [{ transform: `translate3d(${dx}px, ${dy}px, 0) scale(${k})` }, { transform: 'translate3d(0px, 0px, 0) scale(1)' }],
+      { duration: ZOOM_ANIM_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    );
+    zoomAnim = anim;
+    const done = () => {
+      if (zoomAnim === anim) zoomAnim = null;
+      list.style.transformOrigin = '';
+      list.style.willChange = '';
+    };
+    anim.onfinish = done;
+    anim.oncancel = done;
+  }
+
+  // Past the limits the pages follow the fingers with resistance, then settle back when let go
+  function pinchRubber(z) {
+    if (z < PINCH_MIN) return Math.max(PINCH_MIN - (PINCH_MIN - z) * 0.4, 0.6);
+    if (z > PINCH_MAX) return Math.min(PINCH_MAX + (z - PINCH_MAX) * 0.3, PINCH_MAX * 1.25);
+    return z;
+  }
+
+  function paintPinch() {
+    pinchFrame = 0;
+    const list = document.getElementById('pdf-pages-list');
+    if (!pinch || !list) return;
+    list.style.transform = `translate3d(${pinch.cx - pinch.cx0}px, ${pinch.cy - pinch.cy0}px, 0) scale(${pinch.scale})`;
+  }
+
+  function endPinch() {
+    const p = pinch;
+    pinch = null;
+    if (pinchFrame) { cancelAnimationFrame(pinchFrame); pinchFrame = 0; }
+    const z = p.z < PINCH_SNAP ? PINCH_MIN : pinchClamp(p.z, PINCH_MIN, PINCH_MAX);
+    commitZoom(z, { startZoom: p.startZoom, anchor: p.anchor, s: p.scale, vx: p.cx, vy: p.cy, vcLeft: p.vcLeft }, true);
+  }
+
+  function doubleTapZoom(x, y) {
+    const vc = document.getElementById('viewer-container');
+    if (!vc || readerStopped) return;
+    const anchor = zoomAnchorAt(x, y);
+    if (!anchor) return;
+    const target = zoomMultiplier > PINCH_MIN + 0.05 ? PINCH_MIN : DOUBLE_TAP_ZOOM;
+    commitZoom(target, { startZoom: zoomMultiplier, anchor, s: 1, vx: x, vy: y, vcLeft: vc.getBoundingClientRect().left }, true);
+  }
+
+  function onPinchStart(e) {
+    if (readerStopped) return;
+    cancelZoomAnimation();   // a new touch during the settle: jump to its end and carry on from there
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      pinchHold = false;
+      tapTrack = {
+        x: t.clientX, y: t.clientY, t: e.timeStamp,
+        ok: !isPenActive && !(e.target.closest && e.target.closest(NO_TAP_SELECTOR))   // pen, notes and buttons never double-tap
+      };
+      return;
+    }
+    tapTrack = null;
+    lastTap = null;
+    if (pinch || e.touches.length !== 2) return;
+    const list = document.getElementById('pdf-pages-list');
+    const vc = document.getElementById('viewer-container');
+    if (!list || !vc) return;
+    const dist = pinchDistance(e.touches);
+    if (dist < 10) return;
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const anchor = zoomAnchorAt(cx, cy);
+    if (!anchor) return;
+    if (e.cancelable) e.preventDefault();
+
+    pinch = {
+      dist, startZoom: zoomMultiplier, z: zoomMultiplier, scale: 1,
+      cx0: cx, cy0: cy, cx, cy,
+      anchor, vcLeft: vc.getBoundingClientRect().left
+    };
+    list.style.transformOrigin = `${anchor.ox}px ${anchor.oy}px`;
+    list.style.willChange = 'transform';
+  }
+
+  function onPinchMove(e) {
+    if (tapTrack && e.touches.length === 1) {
+      const t = e.touches[0];
+      if (Math.hypot(t.clientX - tapTrack.x, t.clientY - tapTrack.y) > TAP_MOVE_SLOP) tapTrack = null;   // it is a scroll
+    }
+    if (pinchHold && e.cancelable) e.preventDefault();   // the leftover finger of a pinch must not scroll the page
+    if (!pinch || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    pinch.z = pinchRubber(pinch.startZoom * pinchDistance(e.touches) / pinch.dist);
+    pinch.scale = pinch.z / pinch.startZoom;
+    pinch.cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    pinch.cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    if (!pinchFrame) pinchFrame = requestAnimationFrame(paintPinch);
+  }
+
+  function onPinchEnd(e) {
+    if (e.type === 'touchend') lastTouchEnd = Date.now();
+    if (pinch) {
+      if (e.touches.length >= 2) return;
+      endPinch();
+      pinchHold = e.touches.length > 0;
+      tapTrack = null;
+      lastTap = null;
+      return;
+    }
+    if (e.touches.length > 0) return;
+    pinchHold = false;
+
+    const tt = tapTrack;
+    tapTrack = null;
+    if (!tt || e.type !== 'touchend' || !e.changedTouches.length) { lastTap = null; return; }
+    const t = e.changedTouches[0];
+    if (!tt.ok || e.timeStamp - tt.t > 300 || Math.hypot(t.clientX - tt.x, t.clientY - tt.y) > TAP_MOVE_SLOP) {
+      lastTap = null;   // pressed too long or moved: not a tap
+      return;
+    }
+    if (lastTap && e.timeStamp - lastTap.t < DOUBLE_TAP_MS && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DOUBLE_TAP_SLOP) {
+      lastTap = null;
+      clearTimeout(toolbarTapTimer);               // the first tap's toolbar toggle is cancelled
+      if (e.cancelable) e.preventDefault();        // and the second tap's click never happens
+      doubleTapZoom(t.clientX, t.clientY);
+    } else {
+      lastTap = { x: t.clientX, y: t.clientY, t: e.timeStamp };
+    }
+  }
+
+  function initPinchZoom() {
+    const vc = document.getElementById('viewer-container');
+    if (!vc || pinchBound) return;   // listeners are added once, not once per book
+    pinchBound = true;
+    vc.addEventListener('touchstart', onPinchStart, { passive: false });
+    vc.addEventListener('touchmove', onPinchMove, { passive: false });
+    vc.addEventListener('touchend', onPinchEnd, { passive: false });
+    vc.addEventListener('touchcancel', onPinchEnd);
+    // iOS Safari / iOS app: stop the browser's own page zoom while pinching on the book
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((name) => {
+      vc.addEventListener(name, (e) => e.preventDefault(), { passive: false });
+    });
+  }
+
   async function reRenderLoadedPages() {
+    applyZoomLayout();
     // New zoom: resize every slot, drop the old drawings, and let the observer redraw the pages near the screen
     const height = estimatedPageHeight();
     pageWrappers.forEach((wrapper) => {
       wrapper.style.minHeight = `${height}px`;
+      wrapper.style.height = `${height}px`;
       wrapper.style.width = '';
       unloadOffscreenCanvas(wrapper);
     });
@@ -1364,7 +1685,13 @@ function initToolbarToggle() {
     if (floatingToolbar.contains(e.target)) return;
 
     // 3. Otherwise, they clicked a blank spot on the PDF -> Toggle!
-    floatingToolbar.classList.toggle('hidden');
+    //    On a touch screen wait a moment first: a quick second tap is a double-tap zoom, and the toolbar must not flash.
+    clearTimeout(toolbarTapTimer);
+    if (Date.now() - lastTouchEnd < 700) {
+      toolbarTapTimer = setTimeout(() => floatingToolbar.classList.toggle('hidden'), DOUBLE_TAP_MS);
+    } else {
+      floatingToolbar.classList.toggle('hidden');
+    }
   });
 }
  

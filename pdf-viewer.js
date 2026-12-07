@@ -748,8 +748,15 @@ window.initReader = async function (sessionData) {
       let bytes = null;
       let fromCache = false;
 
+      // 0. OFFLINE LIBRARY: a book the student chose to download (offline.js). Kept apart from the reader cache below.
+      if (window.ThinkOffline) {
+        const own = await window.ThinkOffline.getPiece(chunk.fileId);
+        if (controller.signal.aborted) return;
+        if (own) { bytes = new Uint8Array(own); fromCache = true; }
+      }
+
       // 1. SAVED COPY on this device (instant)
-      const cached = await cacheGet(chunk.fileId);
+      const cached = bytes ? null : await cacheGet(chunk.fileId);
       if (controller.signal.aborted) return; // the student already left the book
       if (cached) {
         bytes = new Uint8Array(cached);

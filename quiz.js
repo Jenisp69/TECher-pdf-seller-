@@ -58,7 +58,7 @@
     if (state.expiredShown) return;
     state.expiredShown = true;
     alert('Your login has ended. Please log in again.');
-    sessionStorage.clear();
+    if (window.ThinkSession) ThinkSession.endSession(); else sessionStorage.clear();
     window.location.reload();
   }
 

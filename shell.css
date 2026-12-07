@@ -13,7 +13,7 @@
      E  left menu drawer
      F  hero (guest landing) and the compact student welcome strip
      G  view switching for students
-     H  filter bar
+     H  filFter bar
      I  section headers, course cards, badges, buttons, empty states
      J  quiz entry banner + quiz screen
      K  reader bar
@@ -651,3 +651,24 @@ body[data-screen="quiz"] .site-footer, body[data-screen="reader"] .site-footer {
   .qz-open-btn i { display: none; }
   :root[data-theme] .qz-entry { padding: 10px 12px; }
 }
+
+/* ---------- R. cross-section hint (matching books in other sections): small, secondary ---------- */
+.xs-hint { margin: 0; font-size: 0.82rem; line-height: 1.5; color: var(--text-muted); min-width: 0; }
+.xs-hint-more { grid-column: 1 / -1; margin: 0 2px; padding-top: 8px; border-top: 1px solid var(--border-glass); }
+.xs-hint-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.xs-hint-list li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.empty-state .xs-hint { margin: 6px auto 16px; }
+.empty-state .xs-hint-list { justify-content: center; }
+/* each section keeps its own colour */
+.xs-sec { font-weight: 700; }
+.xs-sec-free { color: var(--free-text); }
+.xs-sec-premium { color: var(--secondary-text); }
+.xs-sec-courses { color: var(--accent-text); }
+/* tiny pill-style "View" button */
+.xs-link {
+  display: inline-flex; align-items: center; width: auto; height: auto; min-height: 0; margin: 0 0 0 2px; padding: 1px 9px;
+  background: transparent; border: 1px solid var(--border-glass-light); border-radius: 999px;
+  color: var(--text-main); font: inherit; font-size: 0.72rem; font-weight: 600; line-height: 1.5; cursor: pointer;
+}
+.xs-link:hover { background: var(--ctrl-bg-hover); border-color: var(--accent-text); }
+@media (pointer: coarse) { .xs-link { padding: 4px 12px; } }

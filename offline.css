@@ -1,0 +1,79 @@
+/* ==========================================================
+   ThinkAhead offline screens (loaded after shell.css)
+   Every rule starts with .off- or targets the Downloads view / 5-item tab bar, so nothing else is affected.
+   Colours come from the site's own variables, so dark and light both work.
+   ========================================================== */
+
+/* ---------- the Downloads view is just another student view ---------- */
+html.is-student body[data-view="downloads"] [data-vs~="downloads"] { display: block; }
+
+/* ---------- phone tab bar: 5 items instead of 4 ---------- */
+@media (max-width: 768px) {
+  html.is-student body[data-screen="home"] .tabbar { grid-template-columns: repeat(5, 1fr); }
+  html.is-student body[data-screen="home"] .tab-item { font-size: 0.66rem; padding-left: 0; padding-right: 0; }
+  html.is-student body[data-screen="home"] .tab-item span { white-space: nowrap; }
+}
+
+/* ---------- banner ---------- */
+.off-banner {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border-radius: 12px;
+  background: var(--secondary-bg); border-left: 4px solid var(--secondary);
+  color: var(--text-main); font-size: 0.88rem; font-weight: 600;
+}
+.off-banner[hidden] { display: none; }
+.off-banner i { color: var(--secondary-text); }
+.off-banner-text { flex: 1 1 200px; min-width: 0; }
+
+/* ---------- row on a course card ---------- */
+.off-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-glass); display: grid; gap: 8px; }
+.off-line { font-size: 0.82rem; color: var(--text-muted); line-height: 1.4; }
+.off-line i { color: var(--free-text); }
+.off-note { font-size: 0.78rem; color: var(--text-muted); }
+.off-msg { font-size: 0.8rem; line-height: 1.4; color: var(--danger, #ef4444); }
+.off-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.off-bar { height: 8px; border-radius: 8px; background: var(--ctrl-bg-hover); overflow: hidden; }
+.off-bar > span { display: block; height: 100%; background: var(--accent-text); border-radius: 8px; transition: width 0.25s ease; }
+
+.off-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: auto; height: auto; min-height: 40px; padding: 0 16px; margin: 0;
+  border-radius: 999px; border: 1px solid var(--border-glass-light); background: transparent;
+  color: var(--text-main); font: inherit; font-size: 0.84rem; font-weight: 700; cursor: pointer;
+}
+.off-btn:hover { background: var(--ctrl-bg-hover); }
+.off-btn-main { background: var(--accent); border-color: var(--accent); color: #fff; }
+.off-btn-main:hover { background: var(--accent-hover); }
+.off-btn-danger { color: var(--danger, #ef4444); }
+@media (pointer: coarse) { .off-btn { min-height: 44px; } }
+
+.btn-card-action:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ---------- Downloads view ---------- */
+.off-summary {
+  display: grid; gap: 4px; padding: 14px 16px; margin-bottom: 14px; border-radius: 14px;
+  background: var(--bg-glass); border: 1px solid var(--border-glass);
+}
+.off-sum-line { font-size: 0.92rem; color: var(--text-main); }
+.off-sum-small { font-size: 0.8rem; color: var(--text-muted); }
+.off-sum-small:empty { display: none; }
+.off-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+@media (max-width: 560px) { .off-list { grid-template-columns: 1fr; } }
+.off-item {
+  display: grid; gap: 8px; align-content: start; padding: 16px; border-radius: 14px;
+  background: var(--bg-glass); border: 1px solid var(--border-glass); border-left: 4px solid var(--accent-text);
+  box-shadow: var(--shadow-card);
+}
+.off-item[data-state="complete"] { border-left-color: var(--free); }
+.off-item[data-state="damaged"], .off-item[data-state="partial"] { border-left-color: var(--secondary); }
+.off-item-head { display: grid; gap: 2px; }
+.off-item-name { margin: 0; font-size: 1.02rem; color: var(--text-main); }
+.off-item-meta { font-size: 0.8rem; color: var(--text-muted); }
+.off-empty {
+  grid-column: 1 / -1; text-align: center; padding: 28px 18px; border-radius: 14px;
+  background: var(--bg-glass-card); border: 1px dashed var(--border-glass-light); color: var(--text-muted);
+}
+.off-empty strong { color: var(--text-main); }
+.off-empty p { max-width: 46ch; margin: 6px auto 0; font-size: 0.9rem; line-height: 1.5; }
+
+@media (prefers-reduced-motion: reduce) { .off-bar > span { transition: none; } }

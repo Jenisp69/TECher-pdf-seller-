@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="auth.css?v=20261107">
   <link rel="stylesheet" href="quiz.css?v=20261107">
   <link rel="stylesheet" href="shell.css?v=20261107">
+  <link rel="stylesheet" href="offline.css?v=20261130">
 
 
   <script>
@@ -45,6 +46,8 @@
 </script>
 
   
+  <!-- must run before the is-student line below: brings a saved login back after the app was closed -->
+  <script src="session-boot.js?v=20261129"></script>
   <script>
   (function () {
     try {
@@ -66,7 +69,7 @@
   (function () {
     try {
       var v = new URLSearchParams(location.search).get('view');
-      if (['courses', 'free', 'premium', 'about'].indexOf(v) > -1) document.body.setAttribute('data-view', v);
+      if (['courses', 'free', 'premium', 'about', 'downloads'].indexOf(v) > -1) document.body.setAttribute('data-view', v);
     } catch (e) {}
   })();
   </script>
@@ -95,6 +98,7 @@
         <a class="dnav-link student-only" href="#enrolled-section" data-nav="courses"><i class="fa-solid fa-book-open" aria-hidden="true"></i> My Courses <span class="nav-badge" data-badge="courses" hidden></span></a>
         <a class="dnav-link" href="#free-books-section" data-nav="free"><i class="fa-solid fa-gift" aria-hidden="true"></i> Free Books</a>
         <a class="dnav-link" href="#missing-section" data-nav="premium"><i class="fa-solid fa-crown" aria-hidden="true"></i> Premium</a>
+        <a class="dnav-link student-only" href="#downloads-section" data-nav="downloads"><i class="fa-solid fa-download" aria-hidden="true"></i> Downloads</a>
         <a class="dnav-link student-only" href="#quiz-entry-section" data-nav="quiz"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz <span class="nav-badge" data-badge="quiz" hidden></span></a>
         <a class="dnav-link" href="#bottom-mission-section" data-nav="about"><i class="fa-solid fa-hand-holding-heart" aria-hidden="true"></i> About</a>
       </nav>
@@ -135,6 +139,7 @@
       <a class="nav-link student-only" href="#enrolled-section" data-nav="courses"><i class="fa-solid fa-book-open" aria-hidden="true"></i> My Courses <span class="nav-badge" data-badge="courses" hidden></span></a>
       <a class="nav-link" href="#free-books-section" data-nav="free"><i class="fa-solid fa-gift" aria-hidden="true"></i> Free Books</a>
       <a class="nav-link" href="#missing-section" data-nav="premium"><i class="fa-solid fa-crown" aria-hidden="true"></i> Premium Courses</a>
+      <a class="nav-link student-only" href="#downloads-section" data-nav="downloads"><i class="fa-solid fa-download" aria-hidden="true"></i> Downloads</a>
       <a class="nav-link student-only" href="#quiz-entry-section" data-nav="quiz"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz <span class="nav-badge" data-badge="quiz" hidden></span></a>
       <p class="nav-group-label">More</p>
       <a class="nav-link" href="#bottom-mission-section" data-nav="about"><i class="fa-solid fa-hand-holding-heart" aria-hidden="true"></i> About ThinkAhead</a>
@@ -255,6 +260,16 @@
   <div id="missing-courses-list" class="course-grid"></div>
 </section>
 
+<!-- Downloads and storage (students only; drawn by offline-ui.js) -->
+<section id="downloads-section" class="section-container student-only" data-vs="downloads" aria-labelledby="downloads-heading">
+  <div class="section-header">
+    <h2 id="downloads-heading"><i class="fa-solid fa-download"></i> Downloads &amp; Storage</h2>
+    <span class="section-subtitle">Books saved on this phone, to read without internet</span>
+  </div>
+  <div id="downloads-summary" class="off-summary"></div>
+  <div id="downloads-list" class="off-list"></div>
+</section>
+
     <!-- Dynamic Mission Section -->
     <section id="bottom-mission-section" class="section-container" data-vs="about" aria-labelledby="mission-heading">
       <div class="glass-card mission-card">
@@ -360,6 +375,7 @@
     <a class="tab-item" href="#enrolled-section" data-nav="courses"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span>My Courses</span><b class="tab-badge" data-badge="courses" hidden></b></a>
     <a class="tab-item" href="#free-books-section" data-nav="free"><i class="fa-solid fa-gift" aria-hidden="true"></i><span>Free</span></a>
     <a class="tab-item" href="#missing-section" data-nav="premium"><i class="fa-solid fa-crown" aria-hidden="true"></i><span>Premium</span></a>
+    <a class="tab-item" href="#downloads-section" data-nav="downloads"><i class="fa-solid fa-download" aria-hidden="true"></i><span>Downloads</span></a>
     <a class="tab-item" href="#quiz-entry-section" data-nav="quiz"><i class="fa-solid fa-circle-question" aria-hidden="true"></i><span>Quiz</span><b class="tab-badge" data-badge="quiz" hidden></b></a>
   </nav>
 
@@ -753,6 +769,7 @@
   </div>
 
   <script src="config.js?v=20261107"></script>
+  <script src="offline.js?v=20261130"></script>
 <script src="pdf-viewer.js?v=20261107"></script>
   <script src="filter.js?v=20261107"></script>
   <script src="auth.js?v=20261107"></script>
@@ -762,6 +779,7 @@
   <script src="profile.js?v=20261107"></script>
   <script src="quiz.js?v=20261107"></script>
   <script src="nav.js?v=20261107"></script>
+  <script src="offline-ui.js?v=20261130"></script>
   <script src="pwa.js?v=20261123" defer></script>
 
   <script>

@@ -34,8 +34,12 @@ const CatalogFilter = (() => {
       const { data, error } = await supabaseClient.from('streams').select('*');
       if (error) throw error;
       streams = data || [];
+      if (window.ThinkOffline) window.ThinkOffline.saveCatalogPart('streams', streams);
     } catch (e) {
       console.error('Error loading streams for filter:', e);
+      // no internet: use the list saved last time (offline.js)
+      const saved = window.ThinkOffline ? await window.ThinkOffline.loadCatalogPart('streams') : null;
+      if (saved) streams = saved;
     }
   }
 
@@ -44,8 +48,11 @@ const CatalogFilter = (() => {
       const { data, error } = await supabaseClient.from('levels').select('id, name, display_order');
       if (error) throw error;
       levelRows = data || [];
+      if (window.ThinkOffline) window.ThinkOffline.saveCatalogPart('levels', levelRows);
     } catch (e) {
-      levelRows = [];   // not readable with the public key: names are derived from the ids instead
+      // not readable with the public key (or no internet): use the list saved last time, else names come from the ids
+      const saved = window.ThinkOffline ? await window.ThinkOffline.loadCatalogPart('levels') : null;
+      levelRows = saved || [];
     }
   }
 

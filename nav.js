@@ -19,8 +19,8 @@
 
   const $ = (id) => document.getElementById(id);
   const root = document.documentElement;
-  const HOME_VIEWS = ['courses', 'free', 'premium', 'about'];
-  const LABELS = { courses: 'My Courses', free: 'Free Books', premium: 'Premium Courses', about: 'About and support', quiz: 'Quiz' };
+  const HOME_VIEWS = ['courses', 'free', 'premium', 'about', 'downloads'];
+  const LABELS = { courses: 'My Courses', free: 'Free Books', premium: 'Premium Courses', about: 'About and support', downloads: 'Downloads', quiz: 'Quiz' };
   const GUEST_TARGET = { free: 'free-books-section', premium: 'missing-section', about: 'bottom-mission-section' };
 
   const state = {
@@ -300,6 +300,7 @@
     if (!state.explicit) {
       if (HOME_VIEWS.indexOf(urlView) > -1) v = urlView;
       else if (urlView === 'quiz') v = 'courses';
+      else if (window.ThinkOffline && window.ThinkOffline.isOfflineMode() && window.ThinkOffline.hasDownloads()) v = 'downloads';   // offline: start from what is saved on the phone
       else v = (state.counts.courses > 0) ? 'courses' : 'free';   // never land on an empty "My Courses"
     }
     applyView(v);

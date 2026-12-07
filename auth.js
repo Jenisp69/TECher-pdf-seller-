@@ -32,7 +32,7 @@ function startGlobalSessionGuard() {
       if (!error && data === false) {
         clearInterval(globalSessionGuardInterval);
         alert('Your account was logged in from another device or location.');
-        sessionStorage.clear();
+        if (window.ThinkSession) ThinkSession.endSession(); else sessionStorage.clear();
         window.location.reload();
       }
     } catch (e) {
@@ -274,6 +274,7 @@ function startStudentSession(student, token) {
   sessionStorage.setItem('student_user', JSON.stringify(safeStudent));
   sessionStorage.setItem('studentId', safeStudent.id);
   sessionStorage.setItem('sessionToken', token);
+  if (window.ThinkSession) ThinkSession.begin();   // keep the login after the app is closed (session-boot.js)
 
   currentStudentUser = safeStudent;
   closeAuthModal();
@@ -386,26 +387,43 @@ async function updateUIForUser(student) {
   missingSec?.classList.remove('hidden');
 
   // Parallelize initial fetch calls to eliminate network waterfalls
+  // A signed-in student on a "connected but no data" phone must not wait forever: after 8 s the saved library is used
+  const wait = (p) => (student && window.ThinkOffline)
+    ? window.ThinkOffline.guard(p, 8000, { data: null, error: { message: 'timeout' } })
+    : p;
   const fetchPromises = [
-    supabaseClient.from('subjects').select(SUBJECT_COLUMNS)
+    wait(supabaseClient.from('subjects').select(SUBJECT_COLUMNS))
   ];
 
   if (window.CatalogFilter) {
-    fetchPromises.push(window.CatalogFilter.init());
+    fetchPromises.push(wait(window.CatalogFilter.init()));
   }
 
   if (student) {
     fetchPromises.push(
-      supabaseClient.rpc('get_my_course_ids', {
+      wait(supabaseClient.rpc('get_my_course_ids', {
         p_id: student.id,
         p_token: sessionStorage.getItem('sessionToken') || ''
-      })
+      }))
     );
   }
 
   const results = await Promise.all(fetchPromises);
   const subjectsRes = results[0];
   allSubjectsCache = subjectsRes?.data || [];
+
+  // Could not load the catalog: show the library saved on this phone instead (offline.js)
+  let offlineSnapshot = null;
+  if (student && window.ThinkOffline && (subjectsRes?.error || !subjectsRes?.data)) {
+    offlineSnapshot = await window.ThinkOffline.loadSnapshot();
+    if (offlineSnapshot && Array.isArray(offlineSnapshot.subjects)) allSubjectsCache = offlineSnapshot.subjects;
+    else offlineSnapshot = null;
+  }
+  if (window.ThinkOffline) {
+    window.ThinkOffline.setOfflineMode(!!offlineSnapshot);
+    if (student) await window.ThinkOffline.guard(window.ThinkOffline.attach(), 3000);
+    else window.ThinkOffline.detach();
+  }
 
   if (student) {
     loginBtn?.classList.add('hidden');
@@ -423,7 +441,11 @@ async function updateUIForUser(student) {
     enrolledSec?.classList.remove('hidden');
 
     const enrollmentsRes = results[results.length - 1];
-    userEnrollmentsSet = new Set(enrollmentsRes?.data?.ids || []);
+    userEnrollmentsSet = new Set(offlineSnapshot ? (offlineSnapshot.enrolledIds || []) : (enrollmentsRes?.data?.ids || []));
+    // remember what the server just told us, for the next time there is no internet
+    if (!offlineSnapshot && window.ThinkOffline && subjectsRes?.data && Array.isArray(enrollmentsRes?.data?.ids)) {
+      window.ThinkOffline.saveSnapshot({ subjects: allSubjectsCache, enrolledIds: [...userEnrollmentsSet] });
+    }
   } else {
     loginBtn?.classList.remove('hidden');
     userProfile?.classList.add('hidden');
@@ -502,6 +524,76 @@ function buildEmptyState(icon, title, text, actions) {
   return box;
 }
 
+// Where each section lives, so a hint can jump to it (handled by nav.js through data-nav / data-scroll)
+const SECTION_LINKS = {
+  courses: { label: 'My Courses', title: 'My Courses', scroll: 'enrolled-section' },
+  free:    { label: 'Free',       title: 'Free Books', scroll: 'free-books-section' },
+  premium: { label: 'Premium',    title: 'Premium Courses', scroll: 'missing-section' }
+};
+
+// Other sections that hold at least one book matching the active filters.
+// `counts` comes from renderCategorizedSections, i.e. from the same filtered list that draws the cards.
+function otherSectionMatches(currentKey, counts) {
+  return Object.keys(SECTION_LINKS).filter(k => k !== currentKey && counts[k] > 0);
+}
+
+// A small, quiet row: "4 books in Free · [View]".  more=true -> "4 more books in Free · [View]".
+// The section name is coloured like its section (Free green, Premium amber, My Courses blue).
+function buildCrossSectionHint(currentKey, counts, more) {
+  const keys = otherSectionMatches(currentKey, counts);
+  if (!keys.length) return null;
+
+  const box = document.createElement('div');
+  box.className = 'xs-hint' + (more ? ' xs-hint-more' : '');
+  box.setAttribute('role', 'note');
+
+  const list = document.createElement('ul');
+  list.className = 'xs-hint-list';
+  keys.forEach(k => {
+    const n = counts[k];
+    const info = SECTION_LINKS[k];
+    const phrase = `${n}${more ? ' more' : ''} ${n === 1 ? 'book' : 'books'} in`;
+    const li = document.createElement('li');
+    li.appendChild(document.createTextNode(phrase + ' '));
+    const name = document.createElement('span');
+    name.className = 'xs-sec xs-sec-' + k;
+    name.textContent = info.label;
+    li.appendChild(name);
+    li.appendChild(document.createTextNode(' \u00b7 '));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'xs-link';
+    btn.textContent = 'View';
+    btn.dataset.nav = k;               // nav.js switches the view; filters live in filter.js and are untouched
+    btn.dataset.scroll = info.scroll;  // ...and scrolls to that section
+    btn.setAttribute('aria-label', `View ${phrase} ${info.label}`);
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+  box.appendChild(list);
+  return box;
+}
+
+// Put cards (or the empty state) into one grid, plus the cross-section hint when it applies
+function fillGrid(grid, frag, count, key, counts, filtering, makeEmpty) {
+  if (!grid) return;
+  const elsewhere = filtering && otherSectionMatches(key, counts).length > 0;
+  if (count === 0) {
+    const box = makeEmpty();
+    if (elsewhere) {
+      const hint = buildCrossSectionHint(key, counts, false);
+      const body = box.querySelector('p');
+      // "No ... match these filters": the hint replaces "Try a different selection..." (it says something more useful)
+      if (body && box.querySelector('.fa-filter')) body.replaceWith(hint);
+      else box.insertBefore(hint, box.querySelector('.es-actions'));
+    }
+    grid.appendChild(box);
+    return;
+  }
+  grid.appendChild(frag);
+  if (elsewhere) grid.appendChild(buildCrossSectionHint(key, counts, true));
+}
+
 // Render Categorized Sections using DocumentFragments for high performance.
 // A resource appears in exactly ONE section: enrolled > free > premium.
 function renderCategorizedSections(subjectsList) {
@@ -554,44 +646,39 @@ function renderCategorizedSections(subjectsList) {
   const filtering = !!(window.CatalogFilter && window.CatalogFilter.hasActive());
   const clearAction = { label: 'Clear filters', action: 'clear-filters' };
 
+  // Counts of the books that survived the filters, per section. Each book is in exactly one section.
+  const counts = { courses: enrolledCount, free: freeCount, premium: missingCount };
+
   if (enrolledGrid) {
-    if (currentStudentUser && enrolledCount === 0) {
-      enrolledGrid.appendChild(filtering && totals.courses > 0
-        ? buildEmptyState('fa-filter', 'No courses match these filters', 'Try a different selection, or clear the filters to see all your courses.', [clearAction])
-        : buildEmptyState('fa-book-open', 'No courses unlocked yet', 'Courses your teacher unlocks for you will appear here. Free books are open to everyone in the meantime.',
-            [{ label: 'Browse free books', nav: 'free' }, { label: 'See premium courses', nav: 'premium', ghost: true }]));
+    if (!currentStudentUser) {
+      enrolledGrid.appendChild(fragEnrolled);   // guests have no enrolled section
     } else {
-      enrolledGrid.appendChild(fragEnrolled);
+      fillGrid(enrolledGrid, fragEnrolled, enrolledCount, 'courses', counts, filtering, () =>
+        filtering && totals.courses > 0
+          ? buildEmptyState('fa-filter', 'No courses match these filters', 'Try a different selection, or clear the filters to see all your courses.', [clearAction])
+          : buildEmptyState('fa-book-open', 'No courses unlocked yet', 'Courses your teacher unlocks for you will appear here. Free books are open to everyone in the meantime.',
+              [{ label: 'Browse free books', nav: 'free' }, { label: 'See premium courses', nav: 'premium', ghost: true }]));
     }
   }
 
-  if (freeBooksGrid) {
-    if (freeCount === 0) {
-      if (filtering && totals.free > 0) {
-        freeBooksGrid.appendChild(buildEmptyState('fa-filter', 'No free books match these filters', 'Try a different selection, or clear the filters.', [clearAction]));
-      } else if (currentStudentUser && totals.freeInCourses > 0) {
-        freeBooksGrid.appendChild(buildEmptyState('fa-circle-check', 'Your free books are already in My Courses', 'Every free book is already in your courses. New free material will show up here.', [{ label: 'Go to My Courses', nav: 'courses' }]));
-      } else {
-        freeBooksGrid.appendChild(buildEmptyState('fa-gift', 'No free books yet', 'New free material is added regularly. Please check back soon.', []));
-      }
-    } else {
-      freeBooksGrid.appendChild(fragFree);
+  fillGrid(freeBooksGrid, fragFree, freeCount, 'free', counts, filtering, () => {
+    if (filtering && totals.free > 0) {
+      return buildEmptyState('fa-filter', 'No free books match these filters', 'Try a different selection, or clear the filters.', [clearAction]);
     }
-  }
+    if (currentStudentUser && totals.freeInCourses > 0) {
+      return buildEmptyState('fa-circle-check', 'Your free books are already in My Courses', 'Every free book is already in your courses. New free material will show up here.', [{ label: 'Go to My Courses', nav: 'courses' }]);
+    }
+    return buildEmptyState('fa-gift', 'No free books yet', 'New free material is added regularly. Please check back soon.', []);
+  });
 
-  if (missingGrid) {
-    if (missingCount === 0) {
-      if (filtering && totals.premium > 0) {
-        missingGrid.appendChild(buildEmptyState('fa-filter', 'No premium courses match these filters', 'Try a different selection, or clear the filters.', [clearAction]));
-      } else {
-        missingGrid.appendChild(buildEmptyState('fa-crown',
-          currentStudentUser ? 'Nothing left to unlock' : 'No premium courses yet',
-          currentStudentUser ? 'You already have every premium course that is currently available.' : 'Premium courses will appear here when they are published.', []));
-      }
-    } else {
-      missingGrid.appendChild(fragMissing);
+  fillGrid(missingGrid, fragMissing, missingCount, 'premium', counts, filtering, () => {
+    if (filtering && totals.premium > 0) {
+      return buildEmptyState('fa-filter', 'No premium courses match these filters', 'Try a different selection, or clear the filters.', [clearAction]);
     }
-  }
+    return buildEmptyState('fa-crown',
+      currentStudentUser ? 'Nothing left to unlock' : 'No premium courses yet',
+      currentStudentUser ? 'You already have every premium course that is currently available.' : 'Premium courses will appear here when they are published.', []);
+  });
 }
 
 // Render Course Card Element (buttons use listeners instead of inline JavaScript; names are escaped)
@@ -647,6 +734,8 @@ function renderCard(subject, container, cardType) {
   const btn = card.querySelector('button');
   if (btn && onActivate) btn.addEventListener('click', onActivate);
 
+  if (window.ThinkOfflineUI && currentStudentUser) window.ThinkOfflineUI.decorateCard(card, subject, cardType);   // Download / Saved row (offline-ui.js)
+
   container.appendChild(card);
 }
 
@@ -690,12 +779,23 @@ async function openCourseViewer(student, subjectId) {
   try {
     const sessionToken = sessionStorage.getItem('sessionToken') || student?.active_session_token || '';
 
-    // The server only answers for free books or books this student is enrolled in
-    const { data, error } = await supabaseClient.rpc('get_book_path', {
+    // The server only answers for free books or books this student is enrolled in.
+    // A downloaded copy (offline.js) is used ONLY when the server cannot be reached at all.
+    // If the server answers "no" (not enrolled, login ended) the downloaded copy is never used.
+    const local = (window.ThinkOffline && student) ? await window.ThinkOffline.localBook(subject.id) : null;
+    const askServer = supabaseClient.rpc('get_book_path', {
       p_id: student?.id,
       p_token: sessionToken,
       p_subject_id: subject.id
     });
+    // with a copy on the phone, do not make the student wait on a dead connection
+    let { data, error } = (local && (local.ok || local.reason === 'damaged'))
+      ? await window.ThinkOffline.guard(askServer, 6000, { data: null, error: { message: 'timeout' } })
+      : await askServer;
+    if ((error || !data) && local && local.ok) {
+      data = { ok: true, path: local.pdfPath };   // opened from the phone: no server call needed
+      error = null;
+    }
 
     if (error || !data || data.ok !== true) {
       const reason = data && data.error;
@@ -703,6 +803,10 @@ async function openCourseViewer(student, subjectId) {
         alert('You are not enrolled in this course yet. Please contact the teacher to unlock it.');
       } else if (reason === 'bad_token') {
         alert('Your login has ended. Please log in again.');
+      } else if (local && local.reason === 'damaged') {
+        alert('Part of this downloaded book is missing from your phone (the phone may have cleared it). Connect to the internet and download it again from the Downloads screen.');
+      } else if (navigator.onLine === false) {
+        alert('This book is not downloaded on this phone, so it needs internet. Download it while you are on wifi.');
       } else {
         alert('Could not open this book. Please check your internet and try again.');
       }
@@ -816,7 +920,8 @@ document.getElementById('phone-otp-form')?.addEventListener('submit', async (e) 
 });
 
 document.getElementById('dash-logout-btn')?.addEventListener('click', () => {
-  sessionStorage.clear();
+  if (navigator.onLine === false && !confirm('You are offline. If you log out now you cannot log in again until you have internet, and your downloaded books will be locked. Log out anyway?')) return;
+  if (window.ThinkSession) ThinkSession.endSession(); else sessionStorage.clear();
   supabaseClient.auth.signOut();
   location.reload();
 });

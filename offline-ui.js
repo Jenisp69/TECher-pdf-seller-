@@ -303,8 +303,8 @@
     line1.appendChild(el('strong', '', fmtBytes(info.downloads)));
     line1.appendChild(document.createTextNode(' used by ' + done.length + (done.length === 1 ? ' downloaded book' : ' downloaded books')));
     summary.appendChild(line1);
-    if (info.known) summary.appendChild(el('div', 'off-sum-line', fmtBytes(info.free) + ' free for this app on this phone'));
     summary.appendChild(el('div', 'off-sum-line off-sum-small', info.persisted === true
+      
       ? 'Your phone will not clear these books on its own.'
       : (info.persisted === false ? 'If the phone runs very low on space it may clear saved books. You can download them again.' : '')));
     summary.appendChild(el('div', 'off-sum-line off-sum-small', 'Downloaded books can only be read inside this app.'));

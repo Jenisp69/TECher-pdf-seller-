@@ -77,3 +77,16 @@ html.is-student body[data-view="downloads"] [data-vs~="downloads"] { display: bl
 .off-empty p { max-width: 46ch; margin: 6px auto 0; font-size: 0.9rem; line-height: 1.5; }
 
 @media (prefers-reduced-motion: reduce) { .off-bar > span { transition: none; } }
+
+/* ---------- website (normal browser tab): no Download buttons and no Downloads view ----------
+   Offline books are an app feature. display-mode is "browser" in an ordinary browser tab and "standalone" in the
+   installed app, so nothing here applies inside the app. Placed last so the 4-item tab bar rule wins over the
+   5-item rule higher up. */
+@media (display-mode: browser) {
+  .off-row,
+  #downloads-section,
+  a[data-nav="downloads"] { display: none !important; }
+}
+@media (display-mode: browser) and (max-width: 768px) {
+  html.is-student body[data-screen="home"] .tabbar { grid-template-columns: repeat(4, 1fr); }
+}

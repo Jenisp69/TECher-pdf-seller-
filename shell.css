@@ -234,6 +234,9 @@ a.brand-logo-title { text-decoration: none; color: var(--text-main); flex: none;
 
 html:not(.is-student) .student-only { display: none !important; }
 html.is-student .guest-only { display: none !important; }
+/* a signed-in student never sees the guest "Login" button, even on the very first paint before any script has run */
+html.is-student #nav-login-btn { display: none !important; }
+html.is-student #nav-user-profile.hidden { display: flex !important; }
 
 @media (min-width: 769px) {
   .desktop-nav { display: flex; }

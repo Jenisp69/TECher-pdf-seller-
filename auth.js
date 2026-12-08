@@ -367,68 +367,37 @@ async function handleLogin(event) {
    ========================================== */
 
 // Master Load Data & Render Dashboard
-async function updateUIForUser(student) {
-  currentStudentUser = student;
-  // student mode = the compact app layout (tab bar, views, welcome strip); guests keep the landing page
+//
+// Order, so a signed-in student never sees a guest page or a blank page while the network is slow:
+//   1. the student's identity is drawn at once (nothing to wait for)
+//   2. the library saved on this phone (offline.js snapshot) is drawn next, if there is one
+//   3. the server is asked in the background; the screen is redrawn only if something really changed
+// With no saved library yet, a "Loading..." message is shown while the server answers.
+let uiRunId = 0;               // a newer call makes older, slower ones stop
+let catalogSyncing = false;
+let lastPaintSignature = '';
+
+// Everything that tells the person WHO is signed in. Synchronous on purpose: no await in here.
+function applyIdentityUI(student) {
   document.documentElement.classList.toggle('is-student', !!student);
 
   const loginBtn = document.getElementById('nav-login-btn');
   const userProfile = document.getElementById('nav-user-profile');
   const userNameEl = document.getElementById('nav-user-name');
-
   const heroBadge = document.getElementById('hero-badge');
   const heroTitle = document.getElementById('hero-title');
   const heroSubtitle = document.getElementById('hero-subtitle');
   const heroCtaBtn = document.getElementById('hero-cta-btn');
-
   const enrolledSec = document.getElementById('enrolled-section');
   const missingSec = document.getElementById('missing-section');
 
   missingSec?.classList.remove('hidden');
 
-  // Parallelize initial fetch calls to eliminate network waterfalls
-  // A signed-in student on a "connected but no data" phone must not wait forever: after 8 s the saved library is used
-  const wait = (p) => (student && window.ThinkOffline)
-    ? window.ThinkOffline.guard(p, 8000, { data: null, error: { message: 'timeout' } })
-    : p;
-  const fetchPromises = [
-    wait(supabaseClient.from('subjects').select(SUBJECT_COLUMNS))
-  ];
-
-  if (window.CatalogFilter) {
-    fetchPromises.push(wait(window.CatalogFilter.init()));
-  }
-
-  if (student) {
-    fetchPromises.push(
-      wait(supabaseClient.rpc('get_my_course_ids', {
-        p_id: student.id,
-        p_token: sessionStorage.getItem('sessionToken') || ''
-      }))
-    );
-  }
-
-  const results = await Promise.all(fetchPromises);
-  const subjectsRes = results[0];
-  allSubjectsCache = subjectsRes?.data || [];
-
-  // Could not load the catalog: show the library saved on this phone instead (offline.js)
-  let offlineSnapshot = null;
-  if (student && window.ThinkOffline && (subjectsRes?.error || !subjectsRes?.data)) {
-    offlineSnapshot = await window.ThinkOffline.loadSnapshot();
-    if (offlineSnapshot && Array.isArray(offlineSnapshot.subjects)) allSubjectsCache = offlineSnapshot.subjects;
-    else offlineSnapshot = null;
-  }
-  if (window.ThinkOffline) {
-    window.ThinkOffline.setOfflineMode(!!offlineSnapshot);
-    if (student) await window.ThinkOffline.guard(window.ThinkOffline.attach(), 3000);
-    else window.ThinkOffline.detach();
-  }
-
   if (student) {
     loginBtn?.classList.add('hidden');
     userProfile?.classList.remove('hidden');
     if (userNameEl) userNameEl.textContent = student.full_name;
+    // wired here (not after the network) so the profile button works straight away
     if (window.StudentProfile) window.StudentProfile.attach(student);
     if (window.QuizModule) window.QuizModule.attach(student);
 
@@ -439,13 +408,6 @@ async function updateUIForUser(student) {
     if (heroCtaBtn) heroCtaBtn.onclick = null;
 
     enrolledSec?.classList.remove('hidden');
-
-    const enrollmentsRes = results[results.length - 1];
-    userEnrollmentsSet = new Set(offlineSnapshot ? (offlineSnapshot.enrolledIds || []) : (enrollmentsRes?.data?.ids || []));
-    // remember what the server just told us, for the next time there is no internet
-    if (!offlineSnapshot && window.ThinkOffline && subjectsRes?.data && Array.isArray(enrollmentsRes?.data?.ids)) {
-      window.ThinkOffline.saveSnapshot({ subjects: allSubjectsCache, enrolledIds: [...userEnrollmentsSet] });
-    }
   } else {
     loginBtn?.classList.remove('hidden');
     userProfile?.classList.add('hidden');
@@ -463,15 +425,164 @@ async function updateUIForUser(student) {
     if (window.StudentProfile) window.StudentProfile.detach();
     if (window.QuizModule) window.QuizModule.detach();
   }
-
-  applyCatalogFilters();
-
-  // tell the navigation what the student has (badges, which view to open first)
-  if (window.ThinkNav) {
-    window.ThinkNav.setCounts(computeNavCounts());
-    window.ThinkNav.ready(student || null);
-  }
 }
+
+// A visible "Loading..." instead of an empty page (only used when there is nothing saved to show yet)
+function showCatalogLoading(student) {
+  ['enrolled-courses-list', 'free-books-list', 'missing-courses-list'].forEach((id) => {
+    const grid = document.getElementById(id);
+    if (!grid) return;
+    grid.innerHTML = '';
+    const box = buildEmptyState('fa-spinner fa-spin', student ? 'Loading your library…' : 'Loading courses…',
+      'This can take a few seconds on a slow connection.', []);
+    box.setAttribute('role', 'status');
+    grid.appendChild(box);
+  });
+}
+
+function catalogSignature() {
+  return JSON.stringify(allSubjectsCache) + '|' + [...userEnrollmentsSet].sort().join(',');
+}
+
+// One round of questions to the server. For a student each answer is given up on after 8 s,
+// because a phone that is "connected but has no data" can otherwise hang for minutes.
+async function fetchCatalogFromServer(student) {
+  const off = window.ThinkOffline;
+  const wait = (p) => (student && off) ? off.guard(p, 8000, { data: null, error: { message: 'timeout' } }) : p;
+  const jobs = [
+    wait(supabaseClient.from('subjects').select(SUBJECT_COLUMNS)),
+    window.CatalogFilter ? wait(window.CatalogFilter.init()) : Promise.resolve(null)
+  ];
+  if (student) {
+    jobs.push(wait(supabaseClient.rpc('get_my_course_ids', {
+      p_id: student.id,
+      p_token: sessionStorage.getItem('sessionToken') || ''
+    })));
+  }
+  const results = await Promise.all(jobs);
+  return { subjectsRes: results[0], enrollmentsRes: student ? results[2] : null };
+}
+
+// Ask the server and update allSubjectsCache / userEnrollmentsSet. Does NOT redraw (the caller decides).
+// Returns true when the server answered. If it did not and a saved library is on screen, the
+// "could not reach the server" banner is switched on.
+async function syncFromServer(student, runId, hasLocal) {
+  const net = await fetchCatalogFromServer(student);
+  if (runId !== uiRunId) return false;
+
+  const subjectsOk = !net.subjectsRes?.error && Array.isArray(net.subjectsRes?.data);
+  if (!subjectsOk) {
+    if (hasLocal && window.ThinkOffline) window.ThinkOffline.setOfflineMode(true);
+    return false;
+  }
+
+  allSubjectsCache = net.subjectsRes.data;
+  const ids = net.enrollmentsRes?.data?.ids;
+  const idsOk = Array.isArray(ids);
+  if (student && idsOk) userEnrollmentsSet = new Set(ids);
+
+  if (window.ThinkOffline) {
+    window.ThinkOffline.setOfflineMode(false);
+    // remember what the server just told us, for the next time there is no internet
+    if (student && idsOk) window.ThinkOffline.saveSnapshot({ subjects: allSubjectsCache, enrolledIds: [...userEnrollmentsSet] });
+  }
+  return true;
+}
+
+async function updateUIForUser(student) {
+  const runId = ++uiRunId;
+  currentStudentUser = student;
+
+  // 1. identity first
+  applyIdentityUI(student);
+
+  const off = window.ThinkOffline;
+  let attachPromise = null;
+  let snapshot = null;
+
+  if (student && off) {
+    attachPromise = off.attach();                       // start reading the downloaded-books list now, in parallel
+    const snap = await off.guard(off.loadSnapshot(), 1500, null);
+    if (snap && Array.isArray(snap.subjects)) snapshot = snap;
+    if (runId !== uiRunId) return;
+  } else if (off) {
+    off.detach();
+  }
+
+  const offlineNow = navigator.onLine === false;        // the phone itself says there is no connection: do not even try the server
+
+  const paint = (isFirst) => {
+    applyCatalogFilters();
+    lastPaintSignature = catalogSignature();
+    if (window.ThinkNav) {
+      window.ThinkNav.setCounts(computeNavCounts());    // tell the navigation what the student has (badges)
+      if (isFirst) window.ThinkNav.ready(student || null);
+    }
+  };
+
+  const loadLocalFilter = async () => {
+    if (off && window.CatalogFilter && window.CatalogFilter.initLocal) await off.guard(window.CatalogFilter.initLocal(), 1500);
+  };
+
+  if (snapshot) {
+    // 2. the saved library, instantly
+    allSubjectsCache = snapshot.subjects;
+    userEnrollmentsSet = new Set(snapshot.enrolledIds || []);
+    off.setOfflineMode(offlineNow);
+    await loadLocalFilter();
+    await off.guard(attachPromise, 3000);
+    if (runId !== uiRunId) return;
+    paint(true);
+    if (offlineNow) return;                             // the 'online' listener below refreshes it when the connection returns
+
+    // 3. the server, in the background
+    const ok = await syncFromServer(student, runId, true);
+    if (runId !== uiRunId) return;
+    if (ok && catalogSignature() !== lastPaintSignature) paint(false);
+    return;
+  }
+
+  // nothing saved yet: say so instead of showing an empty page
+  showCatalogLoading(student);
+
+  if (offlineNow) {
+    allSubjectsCache = [];
+    userEnrollmentsSet = new Set();
+    await loadLocalFilter();
+    if (off && student) await off.guard(attachPromise, 3000);
+    if (runId !== uiRunId) return;
+    paint(true);
+    return;
+  }
+
+  const ok = await syncFromServer(student, runId, false);
+  if (runId !== uiRunId) return;
+  if (!ok) {
+    allSubjectsCache = [];
+    if (student) userEnrollmentsSet = new Set();
+  }
+  if (off && student) await off.guard(attachPromise, 3000);
+  if (runId !== uiRunId) return;
+  paint(true);
+}
+
+// The connection came back after the app was opened offline: refresh the library quietly (no jump, no view change)
+window.addEventListener('online', async () => {
+  const student = currentStudentUser;
+  if (!student || catalogSyncing) return;
+  catalogSyncing = true;
+  try {
+    const runId = uiRunId;
+    const ok = await syncFromServer(student, runId, true);
+    if (ok && runId === uiRunId && catalogSignature() !== lastPaintSignature) {
+      applyCatalogFilters();
+      lastPaintSignature = catalogSignature();
+      if (window.ThinkNav) window.ThinkNav.setCounts(computeNavCounts());
+    }
+  } finally {
+    catalogSyncing = false;
+  }
+});
 
 // How many resources each section holds (unfiltered), used for the badges and the empty-state wording
 function computeNavCounts() {

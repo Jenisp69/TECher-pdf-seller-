@@ -31,7 +31,7 @@
   <link rel="stylesheet" href="auth.css?v=20261107">
   <link rel="stylesheet" href="quiz.css?v=20261107">
   <link rel="stylesheet" href="shell.css?v=20261107">
-  <link rel="stylesheet" href="offline.css?v=20261130">
+  <link rel="stylesheet" href="offline.css?v=20261208">
 
 
   <script>
@@ -51,8 +51,18 @@
   <script>
   (function () {
     try {
+      // a signed-in student gets the app layout from the very first paint (session-boot.js has already restored the login)
       if (sessionStorage.getItem('student_user') || sessionStorage.getItem('google_login_pending')) {
         document.documentElement.classList.add('is-student');
+      }
+    } catch (e) {}
+    try {
+      if ((window.matchMedia && (
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches ||
+        window.matchMedia('(display-mode: window-controls-overlay)').matches
+      )) || window.navigator.standalone === true) {
+        document.documentElement.classList.add('is-app');
       }
     } catch (e) {}
   })();
@@ -779,7 +789,7 @@
   <script src="profile.js?v=20261107"></script>
   <script src="quiz.js?v=20261107"></script>
   <script src="nav.js?v=20261107"></script>
-  <script src="offline-ui.js?v=20261207"></script>
+  <script src="offline-ui.js?v=20261208"></script>
   <script src="pwa.js?v=20261123" defer></script>
 
   <script>

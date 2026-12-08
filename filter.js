@@ -249,7 +249,19 @@ const CatalogFilter = (() => {
     });
   }
 
-  return { init: initFilter, refreshStreams: initFilter, filterSubjects, hasActive, clear: clearAll };
+  // Instant version: only the lists saved on this phone, no network (used while the server is still being asked)
+  async function initLocal() {
+    if (!window.ThinkOffline) return;
+    const [savedStreams, savedLevels] = await Promise.all([
+      window.ThinkOffline.loadCatalogPart('streams'),
+      window.ThinkOffline.loadCatalogPart('levels')
+    ]);
+    if (savedStreams) streams = savedStreams;
+    if (savedLevels) levelRows = savedLevels;
+    renderBar();
+  }
+
+  return { init: initFilter, initLocal, refreshStreams: initFilter, filterSubjects, hasActive, clear: clearAll };
 })();
 
 // phone filter toggle (the rows are always visible on larger screens)

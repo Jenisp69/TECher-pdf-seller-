@@ -97,93 +97,13 @@
       </div>
     </div>
 
-    <!-- CARD 2: Student Account Generator -->
-    <div class="admin-card">
-      <h2>
-        <svg style="width:22px;height:22px;color:var(--accent);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
-        <span>1. Create Student Account</span>
-      </h2>
-      
-      <form id="account-form">
-        <div class="form-group">
-          <label>Full Name</label>
-          <input type="text" id="stu-name" required placeholder="e.g. Rohan Sharma">
-        </div>
-        
-        <div class="form-group">
-          <label>WhatsApp / Phone Number</label>
-          <input type="text" id="stu-phone" required placeholder="e.g. 9801234567">
-        </div>
-
-        <div class="form-group">
-          <label>Assign Username</label>
-          <input type="text" id="stu-username" required placeholder="e.g. rohan123">
-        </div>
-
-        <div class="form-group">
-          <label>Assign Password</label>
-          <input type="text" id="stu-password" required placeholder="e.g. pass456">
-        </div>
-
-        <!-- Dynamic Hierarchy Filters -->
-        <div class="form-group">
-          <label>1. Select Level / Class</label>
-          <select id="stu-class" onchange="handleClassChange('stu')">
-            <option value="">-- Select Class --</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label>2. Select Stream / Faculty</label>
-          <select id="stu-stream" onchange="handleStreamChange('stu')" disabled>
-            <option value="">-- Select Level First --</option>
-          </select>
-        </div>
-
-        <div class="form-group hidden" id="stu-semester-group">
-          <label>3. Select Semester</label>
-          <select id="stu-semester" onchange="loadAvailableSubjects('stu')">
-            <option value="">-- Select Semester --</option>
-            <option value="1st">1st Semester</option>
-            <option value="2nd">2nd Semester</option>
-            <option value="3rd">3rd Semester</option>
-            <option value="4th">4th Semester</option>
-            <option value="5th">5th Semester</option>
-            <option value="6th">6th Semester</option>
-            <option value="7th">7th Semester</option>
-            <option value="8th">8th Semester</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label>Available Subjects</label>
-          <div id="stu-subject-picklist" class="subject-picklist">
-            <p style="color:var(--text-muted); font-size:0.85rem; padding: 10px; text-align: center;">
-              Select Level and Stream above to view available subjects.
-            </p>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label>Assigned Subjects Basket</label>
-          <div id="stu-cart-container" class="cart-container">
-            <p style="color:var(--text-muted); font-size:0.85rem; padding: 10px; text-align: center;">
-              No subjects added yet. Use the ➕ buttons above to add subjects.
-            </p>
-          </div>
-        </div>
-
-        <button type="submit">Create & Enroll Student</button>
-      </form>
-      
-      <div id="account-status-display" style="margin-top: 16px; text-align: center; font-size: 0.95rem;"></div>
-    </div>
+    
 
     <!-- CARD 3: Daily Document Uploader -->
     <div class="admin-card">
       <h2>
         <svg style="width:22px;height:22px;color:var(--success);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
-        <span>2. Update Daily Notes</span>
+        <span>Update Daily Notes</span>
       </h2>
       
       <div class="form-group">
@@ -340,14 +260,14 @@
 
 
 <!-- CARD 5: STUDENT FEEDBACK & REVIEWS -->
-    <div class="admin-card">
-      <h2>⭐ Student Feedback & Reviews</h2>
+        <details class="admin-card collapsible-card">
+      <summary><h2>⭐ Student Feedback & Reviews</h2></summary>
       <div id="admin-feedback-list" class="picklist-container" style="max-height: 400px; overflow-y: auto;">
         <p style="color:var(--text-muted); font-size:0.85rem; padding: 10px; text-align: center;">
           Loading feedback...
         </p>
       </div>
-    </div>
+    </details>
 
     <!-- CARD 6: QUIZ QUESTIONS (behaviour in admin-quiz.js) -->
     <div class="admin-card" id="quiz-admin-card">
@@ -393,27 +313,108 @@
 
       <hr class="aq-divider">
 
-      <div class="aq-list-head">
-        <h3>All questions</h3>
-        <div class="aq-list-tools">
+            <details class="collapsible-card">
+        <summary><h3>All questions</h3></summary>
+        <div class="aq-list-tools" style="justify-content:flex-end; margin-bottom:12px;">
           <label class="aq-check"><input type="checkbox" id="aq-show-archived"> Show archived</label>
           <button type="button" id="aq-refresh-btn" class="aq-btn-sm">Refresh</button>
         </div>
-      </div>
-      <div id="aq-list" class="aq-list"></div>
+        <div id="aq-list" class="aq-list"></div>
+      </details>
     </div>
 
     <!-- CARD 7: STUDENT QUIZ SCORES -->
-    <div class="admin-card" id="quiz-scores-card">
-      <div class="aq-list-head">
-        <h2 style="margin:0;">🏆 Student Quiz Scores</h2>
-        <button type="button" id="aq-scores-refresh-btn" class="aq-btn-sm">Refresh</button>
-      </div>
-      <div class="form-group">
-        <input type="text" id="aq-score-search" placeholder="Search student name or username" autocomplete="off">
+        <details class="admin-card collapsible-card" id="quiz-scores-card">
+      <summary><h2>🏆 Student Quiz Scores</h2></summary>
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
+        <input type="text" id="aq-score-search" placeholder="Search student name or username" autocomplete="off" style="flex:1 1 auto; min-width:0;">
+        <button type="button" id="aq-scores-refresh-btn" class="aq-btn-sm" style="flex:none;">Refresh</button>
       </div>
       <div id="aq-scores" class="aq-list"></div>
+    </details>
+
+<!-- CARD 2: Student Account Generator -->
+    <div class="admin-card">
+      <h2>
+        <svg style="width:22px;height:22px;color:var(--accent);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
+        <span>1. Create Student Account</span>
+      </h2>
+      
+      <form id="account-form">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" id="stu-name" required placeholder="e.g. Rohan Sharma">
+        </div>
+        
+        <div class="form-group">
+          <label>WhatsApp / Phone Number</label>
+          <input type="text" id="stu-phone" required placeholder="e.g. 9801234567">
+        </div>
+
+        <div class="form-group">
+          <label>Assign Username</label>
+          <input type="text" id="stu-username" required placeholder="e.g. rohan123">
+        </div>
+
+        <div class="form-group">
+          <label>Assign Password</label>
+          <input type="text" id="stu-password" required placeholder="e.g. pass456">
+        </div>
+
+        <!-- Dynamic Hierarchy Filters -->
+        <div class="form-group">
+          <label>1. Select Level / Class</label>
+          <select id="stu-class" onchange="handleClassChange('stu')">
+            <option value="">-- Select Class --</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>2. Select Stream / Faculty</label>
+          <select id="stu-stream" onchange="handleStreamChange('stu')" disabled>
+            <option value="">-- Select Level First --</option>
+          </select>
+        </div>
+
+        <div class="form-group hidden" id="stu-semester-group">
+          <label>3. Select Semester</label>
+          <select id="stu-semester" onchange="loadAvailableSubjects('stu')">
+            <option value="">-- Select Semester --</option>
+            <option value="1st">1st Semester</option>
+            <option value="2nd">2nd Semester</option>
+            <option value="3rd">3rd Semester</option>
+            <option value="4th">4th Semester</option>
+            <option value="5th">5th Semester</option>
+            <option value="6th">6th Semester</option>
+            <option value="7th">7th Semester</option>
+            <option value="8th">8th Semester</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Available Subjects</label>
+          <div id="stu-subject-picklist" class="subject-picklist">
+            <p style="color:var(--text-muted); font-size:0.85rem; padding: 10px; text-align: center;">
+              Select Level and Stream above to view available subjects.
+            </p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Assigned Subjects Basket</label>
+          <div id="stu-cart-container" class="cart-container">
+            <p style="color:var(--text-muted); font-size:0.85rem; padding: 10px; text-align: center;">
+              No subjects added yet. Use the ➕ buttons above to add subjects.
+            </p>
+          </div>
+        </div>
+
+        <button type="submit">Create & Enroll Student</button>
+      </form>
+      
+      <div id="account-status-display" style="margin-top: 16px; text-align: center; font-size: 0.95rem;"></div>
     </div>
+
 
   </div> <!-- container end -->
 

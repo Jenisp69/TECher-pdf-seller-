@@ -467,3 +467,40 @@ button:hover, .btn:hover {
 .ss-option.is-current { font-weight: 700; }
 .ss-option.is-hl { background: #1a67d2; color: #fff; }
 .ss-empty { padding: 12px 18px; font-size: 0.9rem; color: var(--text-muted); }
+
+
+
+/* ==========================================
+   08. Collapsible cards (Feedback, Quiz Scores)
+   ========================================== */
+details.collapsible-card > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+details.collapsible-card > summary::-webkit-details-marker { display: none; }
+details.collapsible-card > summary h2 { margin: 0; }
+details.collapsible-card[open] > summary { margin-bottom: 16px; }
+details.collapsible-card > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+details.collapsible-card > summary::after {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 0.15s ease;
+}
+details.collapsible-card[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+
+
+

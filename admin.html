@@ -262,11 +262,25 @@
     <h2 style="margin: 0;">👥 Student Course & Notes Management</h2>
   </div>
   
-  <div class="form-group" style="margin-top: 15px;">
-    <label for="manage-student-select">Select Student</label>
-    <select id="manage-student-select" onchange="handleStudentSelectChange()">
-      <option value="">-- Loading Students... --</option>
-    </select>
+   <div class="form-group" style="margin-top: 15px;">
+    <label id="ss-label">Select Student</label>
+    <div class="ss-wrap" id="ss-wrap">
+      <input type="hidden" id="manage-student-select" value="">
+      <div class="ss-trigger" id="ss-trigger" role="combobox" tabindex="0"
+           aria-haspopup="listbox" aria-expanded="false" aria-controls="ss-panel" aria-labelledby="ss-label"
+           onclick="toggleStudentDropdown()" onkeydown="handleStudentTriggerKey(event)">
+        <span id="ss-trigger-text">-- Loading Students... --</span>
+        <i class="ss-chevron" aria-hidden="true"></i>
+      </div>
+      <div class="ss-panel hidden" id="ss-panel">
+        <div class="ss-search">
+          <input type="text" id="ss-search-input" placeholder="-- Search a Student --" autocomplete="off"
+                 aria-label="Search students by name or username"
+                 oninput="renderStudentOptions()" onkeydown="handleStudentSearchKey(event)">
+        </div>
+        <div id="ss-list" role="listbox"></div>
+      </div>
+    </div>
   </div>
 
   <div id="student-details-container" class="hidden">

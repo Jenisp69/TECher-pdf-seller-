@@ -964,18 +964,150 @@ async function fetchStudents() {
   }
 
   globalStudents = students || [];
-  const select = document.getElementById('manage-student-select');
-  if (!select) return;
-  
-  select.innerHTML = '<option value="">-- Select a Student --</option>';
-
-  globalStudents.forEach(stu => {
-    const opt = document.createElement('option');
-    opt.value = stu.id;
-    opt.textContent = `${stu.full_name} (@${stu.username})`;
-    select.appendChild(opt);
-  });
+  syncStudentSearchBox();
 }
+
+/* ---------- Student dropdown with a search bar pinned at the top ---------- */
+let ssMatches = [];
+let ssHighlight = 0;
+
+const studentLabel = (stu) => `${stu.full_name} (@${stu.username})`;
+
+// Keeps the closed box in step with the student list (after loading, creating or deleting a student)
+function syncStudentSearchBox() {
+  const hidden = document.getElementById('manage-student-select');
+  const text = document.getElementById('ss-trigger-text');
+  if (!hidden || !text) return;
+  const open = activeStudentId ? globalStudents.find(s => s.id === activeStudentId) : null;
+  hidden.value = open ? open.id : '';
+  text.textContent = open ? studentLabel(open) : '-- Select a Student --';
+  closeStudentDropdown();
+}
+
+function openStudentDropdown() {
+  const panel = document.getElementById('ss-panel');
+  const trigger = document.getElementById('ss-trigger');
+  const search = document.getElementById('ss-search-input');
+  if (!panel || !trigger || !search) return;
+  panel.classList.remove('hidden');
+  trigger.classList.add('is-open');
+  trigger.setAttribute('aria-expanded', 'true');
+  search.value = '';
+  renderStudentOptions();
+  search.focus();
+}
+
+function closeStudentDropdown() {
+  document.getElementById('ss-panel')?.classList.add('hidden');
+  const trigger = document.getElementById('ss-trigger');
+  if (trigger) {
+    trigger.classList.remove('is-open');
+    trigger.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function toggleStudentDropdown() {
+  const panel = document.getElementById('ss-panel');
+  if (!panel) return;
+  if (panel.classList.contains('hidden')) openStudentDropdown();
+  else closeStudentDropdown();
+}
+
+function handleStudentTriggerKey(event) {
+  if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+    event.preventDefault();
+    const panel = document.getElementById('ss-panel');
+    if (panel && panel.classList.contains('hidden')) openStudentDropdown();
+  }
+}
+
+// Draws the list under the search bar (the search bar itself is never redrawn, so it keeps focus)
+function renderStudentOptions() {
+  const list = document.getElementById('ss-list');
+  const search = document.getElementById('ss-search-input');
+  if (!list || !search) return;
+
+  const term = search.value.trim().toLowerCase();
+  ssMatches = globalStudents.filter(stu => !term ||
+    String(stu.full_name || '').toLowerCase().includes(term) ||
+    String(stu.username || '').toLowerCase().includes(term));
+
+  const current = ssMatches.findIndex(s => s.id === activeStudentId);
+  ssHighlight = (!term && current >= 0) ? current : 0;
+
+  list.innerHTML = '';
+  if (!ssMatches.length) {
+    const none = document.createElement('div');
+    none.className = 'ss-empty';
+    none.textContent = 'No student found.';
+    list.appendChild(none);
+    return;
+  }
+
+  ssMatches.forEach((stu, i) => {
+    const row = document.createElement('div');
+    row.className = 'ss-option' + (i === ssHighlight ? ' is-hl' : '') + (stu.id === activeStudentId ? ' is-current' : '');
+    row.setAttribute('role', 'option');
+    row.textContent = studentLabel(stu);
+    row.addEventListener('mousemove', () => setStudentHighlight(i));
+    row.addEventListener('click', () => pickStudent(stu.id));
+    list.appendChild(row);
+  });
+  scrollStudentHighlightIntoView();
+}
+
+function setStudentHighlight(index) {
+  if (index === ssHighlight) return;
+  const rows = document.querySelectorAll('#ss-list .ss-option');
+  rows[ssHighlight]?.classList.remove('is-hl');
+  ssHighlight = index;
+  rows[ssHighlight]?.classList.add('is-hl');
+}
+
+// Keeps the highlighted row visible without letting it slide under the pinned search bar
+function scrollStudentHighlightIntoView() {
+  const panel = document.getElementById('ss-panel');
+  const head = panel && panel.querySelector('.ss-search');
+  const row = document.querySelectorAll('#ss-list .ss-option')[ssHighlight];
+  if (!panel || !head || !row) return;
+  const top = row.offsetTop;
+  if (top < panel.scrollTop + head.offsetHeight) panel.scrollTop = top - head.offsetHeight;
+  else if (top + row.offsetHeight > panel.scrollTop + panel.clientHeight) panel.scrollTop = top + row.offsetHeight - panel.clientHeight;
+}
+
+function pickStudent(id) {
+  const stu = globalStudents.find(s => s.id === id);
+  if (!stu) return;
+  document.getElementById('manage-student-select').value = id;
+  document.getElementById('ss-trigger-text').textContent = studentLabel(stu);
+  closeStudentDropdown();
+  handleStudentSelectChange();
+}
+
+// Arrow keys move, Enter picks, Escape closes
+function handleStudentSearchKey(event) {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!ssMatches.length) return;
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    setStudentHighlight((ssHighlight + step + ssMatches.length) % ssMatches.length);
+    scrollStudentHighlightIntoView();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (ssMatches[ssHighlight]) pickStudent(ssMatches[ssHighlight].id);
+  } else if (event.key === 'Escape') {
+    closeStudentDropdown();
+    document.getElementById('ss-trigger')?.focus();
+  } else if (event.key === 'Tab') {
+    closeStudentDropdown();
+  }
+}
+
+// Clicking anywhere outside the dropdown closes it
+document.addEventListener('click', (e) => {
+  if (e.target.closest && e.target.closest('#ss-wrap')) return;
+  closeStudentDropdown();
+});
 
 async function handleStudentSelectChange() {
   const studentId = document.getElementById('manage-student-select').value;

@@ -1,11 +1,13 @@
 /* ==========================================================
-   ThinkAhead service worker v2 (app opens offline)
+   ThinkAhead service worker v2.1 (app opens from the saved copy)
 
    WHAT IT DOES
    - Keeps a copy of the app itself (index.html, scripts, styles, icons, logos) and of the libraries loaded from
      CDNs (supabase-js, pdf.js + its worker, Font Awesome), so the installed app opens with no internet.
-   - ONLINE it always asks the network first, so a new deployment is seen immediately. The saved copy is used
-     only when the network fails, or answers slower than a few seconds (a "connected but no data" phone).
+   - The app opens from the saved copy at once. A few seconds later it downloads the newest page AND every
+     ?v= file that page uses, and saves them together (all or nothing). A new deployment therefore shows
+     from the NEXT time the app is opened. Books, courses and quiz data are not affected: they come from Supabase.
+   - Files without ?v= (and other pages) are still asked from the network first.
    - It never touches Supabase, Google Drive, Google sign-in or the Apps Script. Those go straight to the network.
    - It never stores book files. Downloaded books live in the page's own IndexedDB (offline.js), not here.
 
@@ -25,13 +27,14 @@
            .then(() => self.registration.unregister())));
    and deploy. Every installed app removes it the next time it opens.
    ========================================================== */
-const SW_VERSION = '2.0.0';
+const SW_VERSION = '2.1.0';
 const CACHE_PREFIX = 'thinkahead-';
 const SHELL_CACHE = CACHE_PREFIX + 'shell-' + SW_VERSION;   // same-site files of this version
 const CDN_CACHE = CACHE_PREFIX + 'cdn-v1';                  // library files (their URLs carry their own version)
 const HOME_KEY = new URL('/index.html', self.location.origin).href;
 const READY_KEY = new URL('/__thinkahead_shell_ready__', self.location.origin).href;
 
+const REFRESH_DELAY_MS = 5000;    // let the page finish loading before the saved copy is replaced
 const NAV_TIMEOUT_MS = 4000;      // page: wait this long for the network before using the saved copy
 const ASSET_TIMEOUT_MS = 6000;    // script / style / image
 
@@ -83,10 +86,15 @@ async function precache() {
   cdnUrls.forEach((u) => { if (/\/pdf\.min\.js$/.test(u)) cdnUrls.add(u.replace(/pdf\.min\.js$/, 'pdf.worker.min.js')); });
 
   await pool([...sameSite], 4, async (url) => {
+    const required = new URL(url).searchParams.has('v');    // the app's own scripts and styles
     try {
       const res = await fetch(url, { cache: 'reload' });
       if (res.ok) await shell.put(url, res);
-    } catch (e) { /* one missing icon must not stop the install */ }
+      else if (required) throw new Error(url + ' status ' + res.status);
+    } catch (e) {
+      if (required) throw e;        // incomplete copy: keep the previous worker and try again later
+      /* one missing icon must not stop the install */
+    }
   });
 
   await pool([...cdnUrls], 3, async (url) => {
@@ -166,15 +174,64 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate') {
     const isHome = url.pathname === '/' || url.pathname === '/index.html';
-    const key = isHome ? HOME_KEY : url.origin + url.pathname;
-    event.respondWith(networkFirst(event, key, NAV_TIMEOUT_MS, isHome ? HOME_KEY : null));
+    if (isHome) event.respondWith(homeFromCache(event));
+    else event.respondWith(networkFirst(event, url.origin + url.pathname, NAV_TIMEOUT_MS, null));
     return;
   }
 
   if (SAME_SITE_EXT.test(url.pathname) || url.pathname === '/privacy.html') {
-    event.respondWith(networkFirst(event, req.url, ASSET_TIMEOUT_MS, null));
+    if (url.searchParams.has('v')) event.respondWith(savedFirst(event));
+    else event.respondWith(networkFirst(event, req.url, ASSET_TIMEOUT_MS, null));
   }
 });
+
+// The home page: saved copy at once, newer version fetched afterwards for next time
+async function homeFromCache(event) {
+  const hit = await (await caches.open(SHELL_CACHE)).match(HOME_KEY);
+  if (!hit) return networkFirst(event, HOME_KEY, NAV_TIMEOUT_MS, HOME_KEY);
+  event.waitUntil(new Promise((r) => setTimeout(r, REFRESH_DELAY_MS)).then(refreshApp).catch(() => {}));
+  return hit;
+}
+
+// A ?v= file: the saved copy if this exact version is saved, otherwise as before
+async function savedFirst(event) {
+  const hit = await (await caches.open(SHELL_CACHE)).match(event.request.url);
+  return hit || networkFirst(event, event.request.url, ASSET_TIMEOUT_MS, null);
+}
+
+// Download the newest page and its ?v= files; save them only if ALL of them arrived properly
+let refreshing = null;
+function refreshApp() {
+  if (!refreshing) refreshing = doRefresh().finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function doRefresh() {
+  const get = async (url) => {
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(url + ' status ' + res.status);
+    return res;
+  };
+  const home = await cleanResponse(await get(self.location.origin + '/'));
+  const html = await home.clone().text();
+  if (!html.includes('session-boot.js')) return;     // not our page (for example a wifi login screen)
+
+  const urls = new Set();
+  const re = /(?:src|href)\s*=\s*["']([^"'#]+\?v=[^"'#]*)["']/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const u = new URL(m[1], self.location.origin);
+    if (u.origin === self.location.origin) urls.add(u.href);
+  }
+  const files = await Promise.all([...urls].map(async (url) => {
+    const res = await get(url);
+    if ((res.headers.get('content-type') || '').includes('text/html')) throw new Error(url + ' is not a file');
+    return [url, res];
+  }));
+
+  const shell = await caches.open(SHELL_CACHE);
+  for (const [url, res] of files) await shell.put(url, res);
+  await shell.put(HOME_KEY, home);                   // last, so the page never points at files that are not saved
+}
 
 async function lookup(key, req, fallbackKey) {
   const shell = await caches.open(SHELL_CACHE);

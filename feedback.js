@@ -1,5 +1,24 @@
 let selectedRating = 5;
 
+// After sending, the button counts down before another feedback can be sent.
+// (This is only for politeness. The real limit is in the database: 9-feedback-limit.sql)
+const FEEDBACK_WAIT_SECONDS = 60;
+
+function startFeedbackCountdown() {
+  const button = document.querySelector('#feedback-form [type="submit"]');
+  const label = button && button.querySelector('span');
+  if (!label) return;
+  const tick = () => {
+    let last = 0;
+    try { last = Number(localStorage.getItem('thinkahead_feedback_at')) || 0; } catch (e) { /* storage blocked */ }
+    const left = Math.min(FEEDBACK_WAIT_SECONDS, Math.ceil((last + FEEDBACK_WAIT_SECONDS * 1000 - Date.now()) / 1000));
+    button.disabled = left > 0;
+    label.textContent = left > 0 ? `Send another in ${left}s` : 'Submit Feedback';
+    if (left > 0) setTimeout(tick, 1000);
+  };
+  tick();
+}
+
 // Handle interactive star rating clicks
 document.addEventListener('DOMContentLoaded', () => {
   const stars = document.querySelectorAll('.star-btn');
@@ -15,6 +34,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  startFeedbackCountdown();   // still running if the page was reloaded
+
   // Handle feedback form submission
   const feedbackForm = document.getElementById('feedback-form');
   if (feedbackForm) {
@@ -22,7 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       
       const commentInput = document.getElementById('feedback-text-input');
-      const comment = commentInput ? commentInput.value.trim() : '';
+      const comment = commentInput ? commentInput.value.trim().slice(0, 2000) : '';
 
       // Fallback if currentStudentUser variable isn't globally declared
       const studentName = (typeof currentStudentUser !== 'undefined' && currentStudentUser?.full_name) 
@@ -33,6 +54,10 @@ document.addEventListener('DOMContentLoaded', () => {
         alert('Please write a brief feedback or review before submitting.');
         return;
       }
+
+      const submitButton = feedbackForm.querySelector('[type="submit"]');
+      if (submitButton.disabled) return;
+      submitButton.disabled = true;   // no double taps while sending
 
       try {
         const { error } = await supabaseClient
@@ -47,6 +72,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (error) throw error;
 
+        try { localStorage.setItem('thinkahead_feedback_at', String(Date.now())); } catch (e) { /* storage blocked */ }
+        startFeedbackCountdown();
+
         alert('✅ Thank you! Your feedback has been submitted.');
         feedbackForm.reset();
         
@@ -58,8 +86,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
       } catch (err) {
+        submitButton.disabled = false;
         console.error('Feedback submission error:', err);
-        alert(`Error submitting feedback: ${err.message}`);
+        alert(`Could not send feedback: ${err.message}`);
       }
     });
   }

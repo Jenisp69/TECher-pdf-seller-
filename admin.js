@@ -1464,15 +1464,25 @@ async function fetchAndRenderFeedback() {
 
   container.innerHTML = '';
   feedbackList.forEach(item => {
-    const div = document.createElement('div');
-    div.className = 'picklist-item';
-    div.innerHTML = `
-      <div class="picklist-title">
-        <b>${item.student_name}</b> — <span style="color: #ffc107;">${'★'.repeat(item.rating)}${'☆'.repeat(5 - item.rating)}</span>
-        <p style="margin: 4px 0 0 0; font-size: 0.9rem; color: var(--text-main);">${item.comment}</p>
-        <span class="picklist-tag">${new Date(item.created_at).toLocaleString()}</span>
-      </div>
-    `;
+    // Feedback is typed by anyone on the internet: put it on the page as plain TEXT only (never innerHTML)
+    const make = (tag, text, style, className) => {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (style) node.style.cssText = style;
+      if (className) node.className = className;
+      return node;
+    };
+    const rating = Math.min(5, Math.max(0, Math.round(Number(item.rating)) || 0));
+    const div = make('div', undefined, '', 'picklist-item');
+    const body = make('div', undefined, '', 'picklist-title');
+    body.append(
+      make('b', item.student_name),
+      ' — ',
+      make('span', '★'.repeat(rating) + '☆'.repeat(5 - rating), 'color: #ffc107;'),
+      make('p', item.comment, 'margin: 4px 0 0 0; font-size: 0.9rem; color: var(--text-main); overflow-wrap: anywhere;'),
+      make('span', new Date(item.created_at).toLocaleString(), '', 'picklist-tag')
+    );
+    div.appendChild(body);
     container.appendChild(div);
   });
 }

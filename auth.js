@@ -814,8 +814,13 @@ function renderCard(subject, container, cardType) {
     onActivate = () => openCourseViewer(currentStudentUser, subject.id);
   } else if (cardType === 'guest_free') {
     badgeHTML = '<span class="badge free">Free Book</span>';
-    buttonHTML = '<button type="button" class="btn-card-action free"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Login to Read</button>';
-    onActivate = () => openAuthModal('login');
+    buttonHTML = '<button type="button" class="btn-card-action free"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Read sample</button>';
+    if (Number(subject.total_pages) <= 10) {
+      buttonHTML = buttonHTML.replace('Read sample', 'Read now');   // the whole book fits in the sample
+    } else {
+      buttonHTML += '<p style="margin:8px 0 0;text-align:center;font-size:0.8rem;color:var(--text-muted)">Full book free after login</p>';
+    }
+    onActivate = () => openGuestPreview(subject.id);
   } else if (cardType === 'missing') {
     badgeHTML = `<span class="badge price">NPR ${priceNpr}</span>`;
     buttonHTML = '<button type="button" class="btn-card-action pay"><i class="fa-solid fa-qrcode" aria-hidden="true"></i> Buy / Enroll</button>';
@@ -879,6 +884,77 @@ function confirmPaymentRequest() {
   const text = `Hello Teacher, I want to enroll in "${activePaymentSubject.subject_name}" for NPR ${priceNpr}. My username/phone is: ${currentStudentUser?.contact_phone || currentStudentUser?.phone_number || currentStudentUser?.username || ''}. I have attached my payment voucher screenshot.`;
   window.open(`https://wa.me/9779826109280?text=${encodeURIComponent(text)}`, '_blank');
   closePaymentModal();
+}
+
+// Visitors who are not logged in may read the first piece (up to 10 pages) of a FREE book.
+// The server function get_book_preview hands out only that piece.
+let previewRun = 0;   // lets a slow, older preview know that it has been replaced
+
+async function openGuestPreview(subjectId) {
+  const subject = allSubjectsCache.find(s => s.id === subjectId);
+  if (!subject || openingBook) return;
+  openingBook = true;
+
+  try {
+    const { data, error } = await supabaseClient.rpc('get_book_preview', { p_subject_id: subject.id });
+    if (error || !data || data.ok !== true) {
+      openAuthModal('login');   // no preview available: same as before
+      return;
+    }
+
+    document.getElementById('homepage-section')?.classList.add('hidden');
+    document.getElementById('reader-section')?.classList.remove('hidden');
+    if (typeof window.initReader !== 'function') return;
+
+    const run = ++previewRun;
+    openingBook = false;   // do not block other books while the pages download
+    await window.initReader({
+      studentName: 'Guest User',
+      studentPhone: '',
+      username: 'guest',
+      subjectId: subject.id,
+      subjectName: subject.subject_name,
+      pdfPath: data.path,
+      studentId: 'guest',
+      sessionToken: ''
+    });
+
+    if (run !== previewRun || currentStudentUser) return;   // another book is open by now
+
+    const shown = Number(data.path.split(':')[1]) || 0;
+    const viewer = document.getElementById('viewer-container');
+    if (viewer && document.getElementById('pdf-pages-list') && Number(subject.total_pages) > shown) {
+      viewer.appendChild(buildPreviewEnd(shown, subject.total_pages));
+    }
+  } finally {
+    openingBook = false;
+  }
+}
+
+// The "log in to keep reading" box under the last preview page
+function buildPreviewEnd(shown, total) {
+  const box = document.createElement('div');
+  box.id = 'preview-end';
+  box.style.cssText = 'width:100%;max-width:520px;margin:0 auto;padding:32px 20px 110px;text-align:center;color:var(--text-main)';
+
+  const title = document.createElement('h3');
+  title.textContent = 'Keep reading for free';
+  const text = document.createElement('p');
+  text.textContent = `That was ${shown} of ${total} pages. The whole book is free, just log in or create an account.`;
+  text.style.cssText = 'margin:8px 0 18px;color:var(--text-muted)';
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn-primary-glass';
+  button.textContent = `Log in to read all ${total} pages`;
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('back-to-dash-btn')?.click();
+    openAuthModal('login');
+  });
+
+  box.append(title, text, button);
+  return box;
 }
 
 // Course Viewer Launcher

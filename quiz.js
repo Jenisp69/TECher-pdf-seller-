@@ -53,6 +53,9 @@
   }
 
   const letter = (n) => String.fromCharCode(64 + Number(n));
+  const isOpen = (q) => !q.answer && !q.closed;       // still waiting for this student's answer
+  const when = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const points = (n) => n === 0 ? 'No points' : n + (n === 1 ? ' point' : ' points');
 
   function sessionExpired() {
     if (state.expiredShown) return;
@@ -94,21 +97,21 @@
     if (pill) pill.hidden = !state.loaded;
     const sub = $('qz-entry-sub');
     if (sub && state.loaded) {
-      const open = state.questions.filter((q) => !q.answer).length;
+      const open = state.questions.filter(isOpen).length;
       sub.textContent = state.questions.length === 0
         ? 'No questions yet. Check back soon.'
-        : (open > 0 ? open + ' question' + (open === 1 ? '' : 's') + ' waiting for you.' : 'You have answered every question. Great job!');
+        : (open > 0 ? open + ' question' + (open === 1 ? '' : 's') + ' waiting for you.' : 'Nothing left to answer right now.');
     }
     // lets the navigation show an "unanswered" badge on the Quiz item (display only)
     try {
       window.dispatchEvent(new CustomEvent('quiz:summary', {
-        detail: { loaded: state.loaded, total: state.total, open: state.questions.filter((q) => !q.answer).length }
+        detail: { loaded: state.loaded, total: state.total, open: state.questions.filter(isOpen).length }
       }));
     } catch (e) { /* the badge is a bonus; never block the quiz */ }
   }
 
   function renderTabs() {
-    const todo = state.questions.filter((q) => !q.answer).length;
+    const todo = state.questions.filter(isOpen).length;
     const done = state.questions.length - todo;
     $('qz-count-todo').textContent = String(todo);
     $('qz-count-done').textContent = String(done);
@@ -124,11 +127,16 @@
     const card = el('article', 'qz-card');
     card.dataset.qid = q.id;
     const answered = !!q.answer;
-    if (answered) card.classList.add('is-answered', q.answer.is_correct ? 'is-right' : 'is-wrong');
+    const pending = answered && !!q.answer.pending;    // timed question still open: result not shown yet
+    const locked = answered || !!q.closed;
+    const correctNo = answered ? q.answer.correct_option_no : q.correct_option_no;
+    if (locked) card.classList.add('is-answered');
+    if (answered && !pending) card.classList.add(q.answer.is_correct ? 'is-right' : 'is-wrong');
 
     const meta = el('div', 'qz-meta');
-    meta.appendChild(el('span', 'qz-chip qz-chip-points', q.points + (q.points === 1 ? ' point' : ' points')));
+    meta.appendChild(el('span', 'qz-chip qz-chip-points', points(q.points)));
     meta.appendChild(el('span', 'qz-chip', q.subject_name || 'General'));
+    if (q.closes_at) meta.appendChild(el('span', 'qz-chip', (q.closed ? 'Closed ' : 'Closes ') + when(q.closes_at)));
     card.appendChild(meta);
 
     card.appendChild(el('p', 'qz-question', q.text));
@@ -153,15 +161,17 @@
       const isPicked = picked === o.option_no;
       btn.setAttribute('aria-checked', isPicked ? 'true' : 'false');
 
-      if (answered) {
+      if (locked) {
         btn.disabled = true;
-        if (isPicked && q.answer.is_correct) {
+        if (pending) {
+          if (isPicked) btn.classList.add('is-picked');
+        } else if (isPicked && q.answer.is_correct) {
           btn.classList.add('is-correct');
           mark.innerHTML = '<i class="fa-solid fa-circle-check"></i>';
         } else if (isPicked) {
           btn.classList.add('is-wrong');
           mark.innerHTML = '<i class="fa-solid fa-circle-xmark"></i>';
-        } else if (o.option_no === q.answer.correct_option_no) {
+        } else if (o.option_no === correctNo) {
           btn.classList.add('is-reveal');
           mark.innerHTML = '<i class="fa-solid fa-check"></i>';
           btn.appendChild(el('span', 'qz-reveal-tag', 'Correct answer'));
@@ -178,12 +188,18 @@
     });
     card.appendChild(group);
 
-    if (answered) {
+    if (pending) {
+      const result = el('div', 'qz-result', 'Submitted. Your result will show on ' + when(q.closes_at) + '.');
+      result.setAttribute('role', 'status');
+      card.appendChild(result);
+    } else if (!answered && q.closed) {
+      card.appendChild(el('div', 'qz-result', 'Closed. You did not answer this one.'));
+    } else if (answered) {
       const result = el('div', 'qz-result ' + (q.answer.is_correct ? 'is-right' : 'is-wrong'));
       result.setAttribute('role', 'status');
       result.textContent = q.answer.is_correct
-        ? 'Correct! +' + q.answer.points_earned + (q.answer.points_earned === 1 ? ' point' : ' points')
-        : 'Incorrect. 0 points. The correct answer is highlighted.';
+        ? 'Correct!' + (q.points ? ' +' + points(q.answer.points_earned) : '')
+        : 'Incorrect.' + (q.points ? ' 0 points.' : '') + ' The correct answer is highlighted.';
       if (q.note) result.appendChild(el('span', 'qz-result-note', q.note));
       card.appendChild(result);
     } else {
@@ -217,12 +233,12 @@
     list.textContent = '';
     renderTabs();
 
-    const items = state.questions.filter((q) => (state.tab === 'todo' ? !q.answer : !!q.answer));
+    const items = state.questions.filter((q) => (state.tab === 'todo' ? isOpen(q) : !isOpen(q)));
     if (!items.length) {
       let text;
       if (state.questions.length === 0) text = 'No quiz questions yet. Check back soon.';
       else if (state.tab === 'todo') text = "You're all caught up! You have answered every available question.";
-      else text = "You haven't answered any questions yet.";
+      else text = 'No past questions yet.';
       list.appendChild(el('div', 'qz-empty', text));
       return;
     }
@@ -265,7 +281,7 @@
     state.sending.delete(id);
 
     if (res && res.ok === true) {
-      q.answer = {
+      q.answer = res.pending ? { selected_option_no: res.selected_option_no, pending: true } : {
         selected_option_no: res.selected_option_no,
         is_correct: res.is_correct,
         points_earned: res.points_earned,
@@ -282,6 +298,7 @@
     }
 
     const code = res && res.error;
+    if (code === 'closed') { delete state.picked[id]; load(); return; }   // time ran out while the page was open
     q.error = MESSAGES[code] || MESSAGES.network;
     refreshCard(id);
     if (code === 'not_available' || code === 'not_found') load(true);   // it was archived: refresh the list

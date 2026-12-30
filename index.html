@@ -107,6 +107,7 @@
       <nav class="desktop-nav" aria-label="Main">
         <a class="dnav-link student-only" href="#enrolled-section" data-nav="courses"><i class="fa-solid fa-book-open" aria-hidden="true"></i> My Courses <span class="nav-badge" data-badge="courses" hidden></span></a>
         <a class="dnav-link" href="#free-books-section" data-nav="free"><i class="fa-solid fa-gift" aria-hidden="true"></i> Free Books</a>
+        <a class="dnav-link guest-only" href="#visitor-quiz-section" data-vq hidden><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz</a>
         <a class="dnav-link" href="#missing-section" data-nav="premium"><i class="fa-solid fa-crown" aria-hidden="true"></i> Premium</a>
         <a class="dnav-link student-only" href="#downloads-section" data-nav="downloads"><i class="fa-solid fa-download" aria-hidden="true"></i> Downloads</a>
         <a class="dnav-link student-only" href="#quiz-entry-section" data-nav="quiz"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz <span class="nav-badge" data-badge="quiz" hidden></span></a>
@@ -148,6 +149,7 @@
       <p class="nav-group-label">Study</p>
       <a class="nav-link student-only" href="#enrolled-section" data-nav="courses"><i class="fa-solid fa-book-open" aria-hidden="true"></i> My Courses <span class="nav-badge" data-badge="courses" hidden></span></a>
       <a class="nav-link" href="#free-books-section" data-nav="free"><i class="fa-solid fa-gift" aria-hidden="true"></i> Free Books</a>
+      <a class="nav-link guest-only" href="#visitor-quiz-section" data-vq hidden><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz</a>
       <a class="nav-link" href="#missing-section" data-nav="premium"><i class="fa-solid fa-crown" aria-hidden="true"></i> Premium Courses</a>
       <a class="nav-link student-only" href="#downloads-section" data-nav="downloads"><i class="fa-solid fa-download" aria-hidden="true"></i> Downloads</a>
       <a class="nav-link student-only" href="#quiz-entry-section" data-nav="quiz"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz <span class="nav-badge" data-badge="quiz" hidden></span></a>
@@ -192,11 +194,6 @@
           </button>
         </div>
 
-        <div class="hero-cta-group">
-          <button class="btn-primary-glass" id="hero-cta-btn" onclick="scrollToSection('free-books-section')">
-            <i class="fa-solid fa-book-open"></i> Browse Free Books
-          </button>
-        </div>
       </div>
     </section>
 
@@ -250,6 +247,24 @@
     <span class="section-subtitle">Your active unlocked study subjects and resources</span>
   </div>
   <div id="enrolled-courses-list" class="course-grid"></div>
+</section>
+
+<!-- Practice quiz for visitors (quiz-visitor.js); stays hidden until there are questions -->
+<section id="visitor-quiz-section" class="section-container guest-only hidden" aria-labelledby="vq-heading">
+  <button type="button" class="btn-pill ghost" id="vq-back" style="margin-bottom:12px"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to home</button>
+  <div class="section-header">
+    <h2 id="vq-heading" tabindex="-1"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Quiz</h2>
+    <span class="section-subtitle">Log in to earn points</span>
+  </div>
+  <div class="qz-tabs" role="tablist" aria-label="Quiz questions" style="margin-bottom:12px">
+    <button type="button" class="pill-btn active" id="vq-tab-current" role="tab" aria-selected="true">Current <span id="vq-count-current">0</span></button>
+    <button type="button" class="pill-btn" id="vq-tab-past" role="tab" aria-selected="false">Past questions <span id="vq-count-past">0</span></button>
+  </div>
+  <div id="vq-list" class="qz-list"></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+    <button type="button" class="btn-pill" id="vq-more" hidden>Show more</button>
+    <button type="button" class="btn-pill ghost" id="vq-reset" hidden>Start over</button>
+  </div>
 </section>
 
 <!-- Free Books Section -->
@@ -728,7 +743,7 @@
     <div class="container qz-body">
       <div class="qz-tabs" role="tablist" aria-label="Quiz questions">
         <button type="button" class="pill-btn active" id="qz-tab-todo" role="tab" aria-selected="true">To answer <span id="qz-count-todo">0</span></button>
-        <button type="button" class="pill-btn" id="qz-tab-done" role="tab" aria-selected="false">Answered <span id="qz-count-done">0</span></button>
+        <button type="button" class="pill-btn" id="qz-tab-done" role="tab" aria-selected="false">Past questions <span id="qz-count-done">0</span></button>
       </div>
       <div id="qz-status" class="qz-status" role="status" aria-live="polite"></div>
       <div id="qz-list" class="qz-list"></div>
@@ -787,7 +802,8 @@
   
   <script src="feedback.js?v=20261107"></script>
   <script src="profile.js?v=20261107"></script>
-  <script src="quiz.js?v=20261107"></script>
+  <script src="quiz.js?v=20261230"></script>
+  <script src="quiz-visitor.js?v=20261230"></script>
   <script src="nav.js?v=20261107"></script>
   <script src="offline-ui.js?v=20261208"></script>
   <script src="pwa.js?v=20261123" defer></script>

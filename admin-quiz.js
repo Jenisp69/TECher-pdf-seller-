@@ -19,6 +19,8 @@
     questions: [],
     students: [],
     editing: null,        // the question being edited, or null when creating
+    visitorIds: null,     // questions that visitors can see; null if the database part is missing
+    closeTimes: null,     // closing time of timed questions; null until 11-timed-quiz.sql has been run
     showArchived: false,
     started: false,
     detailsOpen: new Set()
@@ -27,7 +29,7 @@
   const ERRORS = {
     not_admin: 'Please sign in as the teacher again.',
     invalid_text: 'The question must be 1 to 1000 characters.',
-    invalid_points: 'Points must be a whole number from 1 to 1000.',
+    invalid_points: 'Points must be a whole number from 0 to 1000.',
     invalid_options: 'The options are not valid.',
     option_count: 'A question needs exactly ' + OPTION_COUNT + ' options.',
     invalid_option_text: 'Each option must be 1 to 300 characters.',
@@ -37,7 +39,11 @@
     not_found: 'That question no longer exists. Refresh the list.',
     locked_correct_option: 'Students have already answered this question, so the correct option is locked.',
     locked_points: 'Students have already answered this question, so the points are locked.',
-    locked_options: 'Students have already answered this question, so the number of options is locked.'
+    locked_options: 'Students have already answered this question, so the number of options is locked.',
+    already_answered: 'Students have already answered, so a closing time cannot be added or removed.',
+    already_closed: 'This question has closed, so its time cannot change.',
+    past_time: 'The closing time must be in the future.',
+    no_time_for_zero: 'A 0-point question cannot have a closing time.'
   };
 
   const letter = (n) => String.fromCharCode(64 + Number(n));
@@ -134,7 +140,7 @@
     const checked = document.querySelector('input[name="aq-correct"]:checked');
     return {
       text: $('aq-text').value.trim(),
-      points: Number($('aq-points').value),
+      points: $('aq-points').value.trim() === '' ? NaN : Number($('aq-points').value),
       subject: $('aq-subject').value,
       options,
       correct: checked ? Number(checked.value) : 0
@@ -147,7 +153,7 @@
     const lowered = f.options.map((o) => o.toLowerCase().replace(/\s+/g, ' '));
     if (new Set(lowered).size !== lowered.length) return ERRORS.duplicate_option;
     if (!f.correct) return ERRORS.invalid_correct;
-    if (!Number.isInteger(f.points) || f.points < 1 || f.points > 1000) return ERRORS.invalid_points;
+    if (!Number.isInteger(f.points) || f.points < 0 || f.points > 1000) return ERRORS.invalid_points;
     return '';
   }
 
@@ -162,6 +168,11 @@
     $('aq-lock-note').classList.add('hidden');
     $('aq-points').disabled = false;
     document.querySelectorAll('input[name="aq-correct"]').forEach((r) => { r.disabled = false; });
+    $('aq-visitor').checked = false;
+    $('aq-timed').disabled = false;
+    $('aq-closes').disabled = false;
+    $('aq-closes').value = '';
+    syncTime();
   }
 
   function startEdit(q) {
@@ -181,6 +192,14 @@
     $('aq-points').disabled = locked;
     document.querySelectorAll('input[name="aq-correct"]').forEach((r) => { r.disabled = locked; });
     $('aq-lock-note').classList.toggle('hidden', !locked);
+    $('aq-visitor').checked = isVisitor(q.id);
+    const closes = closeOf(q.id);
+    const closed = !!closes && new Date(closes) <= new Date();
+    $('aq-timed').checked = !!closes;
+    $('aq-closes').value = closes ? toLocalInput(closes) : '';
+    $('aq-timed').disabled = closed || locked;
+    $('aq-closes').disabled = closed;
+    syncTime();
 
     $('aq-form-title').textContent = 'Edit question';
     $('aq-save-btn').textContent = 'Save changes';
@@ -195,6 +214,16 @@
     const problem = checkForm(f);
     setFormError(problem);
     if (problem) return;
+
+    const wasVisitor = !!state.editing && isVisitor(state.editing.id);
+    const wantVisitor = !!state.visitorIds && $('aq-visitor').checked;
+    const oldClose = state.editing ? closeOf(state.editing.id) : null;
+    const wantTimed = !!state.closeTimes && $('aq-timed').checked && f.points > 0;
+    const typed = $('aq-closes').value;
+    const timeChanged = wantTimed !== !!oldClose || (wantTimed && typed !== toLocalInput(oldClose));
+    if (timeChanged && wantTimed && !(new Date(typed) > new Date())) return setFormError(ERRORS.past_time);
+    if (state.editing && state.editing.points === 0 && f.points > 0 &&
+        !confirm('This question had 0 points, so its answer was visible to everyone.\n\nGive points for it anyway?')) return;
 
     const btn = $('aq-save-btn');
     const idleText = btn.textContent;
@@ -212,13 +241,24 @@
       ? await call('admin_quiz_update_question', Object.assign({ p_question_id: state.editing.id }, args))
       : await call('admin_quiz_create_question', args);
 
+    let timeError = '';
+    if (res.ok === true && state.closeTimes && timeChanged) {
+      const set = await call('admin_quiz_set_close', { p_question_id: res.id || state.editing.id, p_closes_at: wantTimed ? new Date(typed).toISOString() : null });
+      if (set.ok !== true) timeError = 'Question saved, but the closing time was NOT changed: ' + say(set);
+    }
+
+    if (res.ok === true && state.visitorIds && wantVisitor !== wasVisitor) {
+      const set = await call('admin_quiz_set_visitor', { p_question_id: res.id || state.editing.id, p_show: wantVisitor });
+      if (set.ok !== true) timeError = (timeError ? timeError + ' ' : 'Question saved, but ') + '"Show to visitors" was NOT changed: ' + say(set);
+    }
+
     btn.disabled = false;
     btn.textContent = idleText;
 
     if (res.ok === true) {
       const wasEditing = !!state.editing;
       resetForm();
-      setFormError(wasEditing ? 'Question updated.' : 'Question saved.', true);
+      setFormError(timeError || (wasEditing ? 'Question updated.' : 'Question saved.'), !timeError);
       await loadQuestions();
     } else {
       setFormError(say(res));
@@ -236,7 +276,32 @@
       return;
     }
     state.questions = res.questions || [];
+    const visitors = await call('admin_quiz_visitor_ids');
+    state.visitorIds = visitors.ok === true ? new Set(visitors.ids) : null;
+    $('aq-visitor-group').classList.toggle('hidden', !state.visitorIds);
+    const times = await call('admin_quiz_close_times');
+    state.closeTimes = times.ok === true ? times.times : null;
+    syncTime();
     renderQuestions();
+  }
+
+  const isVisitor = (id) => !!state.visitorIds && state.visitorIds.has(id);
+  const closeOf = (id) => (state.closeTimes && state.closeTimes[id]) || null;
+
+  // "2026-12-30T17:00" in the teacher's own time, the form the date box wants
+  function toLocalInput(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+
+  // the time box only exists for questions worth points
+  function syncTime() {
+    const points = Number($('aq-points').value);
+    $('aq-time-group').classList.toggle('hidden', !state.closeTimes || points === 0);
+    const on = $('aq-timed').checked;
+    $('aq-closes').classList.toggle('hidden', !on);
+    if (on && !$('aq-closes').value) $('aq-closes').value = toLocalInput(Date.now() + 7 * 86400000);
   }
 
   function renderQuestions() {
@@ -261,6 +326,10 @@
     const badges = el('div', 'aq-badges');
     if (q.archived) badges.appendChild(el('span', 'aq-badge aq-badge-arch', 'Archived'));
     if (locked) badges.appendChild(el('span', 'aq-badge aq-badge-lock', 'Locked'));
+    if (isVisitor(q.id)) badges.appendChild(el('span', 'aq-badge aq-badge-arch', 'Visitors'));
+    const closes = closeOf(q.id);
+    if (closes) badges.appendChild(el('span', 'aq-badge aq-badge-arch',
+      new Date(closes) <= new Date() ? 'Closed' : 'Closes ' + new Date(closes).toLocaleString()));
     head.appendChild(badges);
     card.appendChild(head);
 
@@ -402,6 +471,8 @@
     resetForm();
 
     $('aq-form').addEventListener('submit', onSubmit);
+    $('aq-timed').addEventListener('change', syncTime);
+    $('aq-points').addEventListener('input', syncTime);
     $('aq-cancel-btn').addEventListener('click', () => { resetForm(); setFormError(''); });
     $('aq-show-archived').addEventListener('change', (e) => { state.showArchived = e.target.checked; renderQuestions(); });
     $('aq-refresh-btn').addEventListener('click', () => { fillSubjects($('aq-subject').value); loadQuestions(); });

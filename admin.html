@@ -289,7 +289,7 @@
         <div class="aq-row">
           <div class="form-group">
             <label for="aq-points">Points</label>
-            <input type="number" id="aq-points" class="aq-number" min="1" max="1000" step="1" value="1" inputmode="numeric">
+            <input type="number" id="aq-points" class="aq-number" min="0" max="1000" step="1" value="1" inputmode="numeric">
           </div>
           <div class="form-group">
             <label for="aq-subject">Subject (optional)</label>
@@ -297,6 +297,17 @@
               <option value="">General (no subject)</option>
             </select>
           </div>
+        </div>
+
+        <div class="form-group hidden" id="aq-visitor-group">
+          <label class="aq-check"><input type="checkbox" id="aq-visitor"> Show to visitors</label>
+          <span style="font-size:0.8rem;color:var(--text-muted)">Off: only logged-in students see this question.</span>
+        </div>
+
+        <div class="form-group hidden" id="aq-time-group">
+          <label class="aq-check"><input type="checkbox" id="aq-timed"> Add closing time</label>
+          <input type="datetime-local" id="aq-closes" class="aq-number hidden" aria-label="Closing date and time">
+          <span style="font-size:0.8rem;color:var(--text-muted)">Results stay hidden until this time, then everyone sees the answer and no one can submit.</span>
         </div>
 
         <div id="aq-lock-note" class="aq-note hidden">

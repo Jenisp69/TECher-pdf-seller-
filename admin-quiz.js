@@ -307,10 +307,12 @@
   function renderQuestions() {
     const box = $('aq-list');
     box.textContent = '';
-    const items = state.questions.filter((q) => state.showArchived || !q.archived);
+
+    const items = state.questions.filter((q) => q.archived === state.showArchived);
+
     if (!items.length) {
       box.appendChild(el('p', 'aq-empty', state.questions.length
-        ? 'No active questions. Tick "Show archived" to see archived ones.'
+        ? state.showArchived ? 'No archived questions.' : 'No active questions.'
         : 'No questions yet. Create the first one above.'));
       return;
     }

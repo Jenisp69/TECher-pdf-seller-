@@ -211,6 +211,19 @@
   </div>
 </section>
 
+<!-- The same quiz banner students get, for visitors (quiz-visitor.js shows it) -->
+<section id="visitor-quiz-banner" class="section-container guest-only hidden" aria-label="Quiz Challenge">
+  <div class="glass-card qz-entry">
+    <div class="qz-entry-text">
+      <h2><i class="fa-solid fa-circle-question"></i> Quiz Challenge</h2>
+      <span class="section-subtitle">Test yourself. Log in to earn points.</span>
+    </div>
+    <div class="qz-entry-side">
+      <button type="button" class="btn-primary-glass qz-open-btn" data-vq><i class="fa-solid fa-play"></i> Open Quiz</button>
+    </div>
+  </div>
+</section>
+
     <!-- Catalog filter (rows are built by filter.js from the database; empty rows stay hidden) -->
     <section id="catalog-filter-bar" class="section-container" data-vs="courses free premium" aria-label="Filter courses">
       <div class="filter-bar" id="filter-bar" role="group" aria-label="Filter by level, stream and semester">
@@ -320,6 +333,12 @@
       </div>
     </section>
 
+    <!-- Feedback the teacher approved (feedback.js); hidden while there is none -->
+    <section id="public-feedback" class="section-container hidden" data-vs="courses about" aria-labelledby="public-feedback-heading">
+      <div class="section-header"><h2 id="public-feedback-heading"><i class="fa-solid fa-comments accent-text" aria-hidden="true"></i> What students say</h2></div>
+      <div id="public-feedback-list" class="course-grid"></div>
+    </section>
+
     <!-- Student Feedback Section -->
     <section class="section-container" id="feedback-section" data-vs="about">
       <div class="glass-card feedback-card">
@@ -343,6 +362,8 @@
           <div class="form-group mt-12">
             <textarea id="feedback-text-input" rows="3" placeholder="Share your thoughts, suggestions, or notes review..." required></textarea>
           </div>
+
+          <p class="section-subtitle">Your name and feedback may be shown on this page after the teacher approves it.</p>
 
           <button type="submit" class="btn-primary-glass mt-8">
             <i class="fa-solid fa-paper-plane"></i>
@@ -797,13 +818,13 @@
   <script src="offline.js?v=20261130"></script>
 <script src="pdf-viewer.js?v=20261107"></script>
   <script src="filter.js?v=20261107"></script>
-  <script src="auth.js?v=20261107"></script>
+  <script src="auth.js?v=20261231"></script>
   <script src="auth-motion.js?v=20261107"></script>
   
-  <script src="feedback.js?v=20261107"></script>
+  <script src="feedback.js?v=20261231"></script>
   <script src="profile.js?v=20261107"></script>
   <script src="quiz.js?v=20261230"></script>
-  <script src="quiz-visitor.js?v=20261230"></script>
+  <script src="quiz-visitor.js?v=20261231"></script>
   <script src="nav.js?v=20261107"></script>
   <script src="offline-ui.js?v=20261208"></script>
   <script src="pwa.js?v=20261123" defer></script>

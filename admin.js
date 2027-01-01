@@ -932,6 +932,11 @@ async function handleDocumentUpdate(qualityMode = 'auto') {
     fileInput.value = '';
 
     await fetchStreamsAndSubjects();
+    const uploaded = globalSubjects.find(s => s.id === subjectId);
+    if (uploaded && needsSample(uploaded)) {
+      try { await makeSample(uploaded); }
+      catch (e) { statusDiv.textContent += ' The 5-page sample could not be made: use "Make missing samples".'; }
+    }
   } catch (error) {
     console.error(error);
     statusDiv.style.color = 'var(--danger)';
@@ -1483,6 +1488,25 @@ async function fetchAndRenderFeedback() {
       make('span', new Date(item.created_at).toLocaleString(), '', 'picklist-tag')
     );
     div.appendChild(body);
+
+    if (item.status) {   // exists once 13-feedback-samples.sql has been run
+      body.appendChild(make('span', item.status === 'approved' ? 'On the home page' : item.status === 'rejected' ? 'Rejected' : 'Waiting for approval', '', 'picklist-tag'));
+      const actions = make('div', undefined, 'display:flex; gap:6px; flex:none;');
+      [['approved', 'Approve'], ['rejected', 'Reject']].forEach(([status, label]) => {
+        const button = make('button', label, 'width:auto; height:32px; padding:0 10px; font-size:0.75rem;', status === 'rejected' ? 'btn-danger' : '');
+        button.type = 'button';
+        button.disabled = item.status === status;
+        if (button.disabled) button.style.opacity = '0.4';
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          const res = await supabaseClient.from('feedback').update({ status }).eq('id', item.id).select();
+          if (res.error || !res.data || !res.data.length) alert('Could not save that. Please sign in again and retry.');
+          fetchAndRenderFeedback();
+        });
+        actions.appendChild(button);
+      });
+      div.appendChild(actions);
+    }
     container.appendChild(div);
   });
 }
@@ -1499,4 +1523,68 @@ function arrayBufferToBase64(buffer) {
     binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
   }
   return window.btoa(binary);
+}
+
+/* ==========================================
+   5-PAGE SAMPLES OF PAID BOOKS
+   A separate small file, so visitors never receive the rest of the book.
+   ========================================== */
+const SAMPLE_PAGES = 5;
+
+function needsSample(sub) {
+  if (sub.preview_path === undefined) return false;   // 13-feedback-samples.sql not run yet
+  const paid = !(sub.is_free === true || Number(sub.price_npr) === 0);
+  const path = sub.pdf_storage_path || '';
+  const current = sub.preview_path && (path + ',').startsWith(sub.preview_source + ',');
+  return paid && path.includes(':') && Number(sub.total_pages) > SAMPLE_PAGES && !current;
+}
+
+async function fetchPiece(fileId) {
+  try {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&key=${GOOGLE_DRIVE_API_KEY}`);
+    if (res.ok) return await res.arrayBuffer();
+  } catch (e) { /* use the backup route */ }
+  const json = await (await fetch(`${GOOGLE_APPS_SCRIPT_URL}?fileId=${fileId}`)).json();
+  if (json.status !== 'success') throw new Error('Could not read the book file.');
+  return Uint8Array.from(atob(json.base64Data), c => c.charCodeAt(0)).buffer;
+}
+
+async function makeSample(sub) {
+  const sample = await PDFLib.PDFDocument.create();
+  const used = [];
+  for (const piece of sub.pdf_storage_path.split(',')) {
+    const doc = await PDFLib.PDFDocument.load(await fetchPiece(piece.split(':')[0]), { ignoreEncryption: true });
+    const count = Math.min(doc.getPageCount(), SAMPLE_PAGES - sample.getPageCount());
+    (await sample.copyPages(doc, [...Array(count).keys()])).forEach(p => sample.addPage(p));
+    used.push(piece);
+    if (sample.getPageCount() >= SAMPLE_PAGES) break;
+  }
+  const response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ fileName: `${sub.id}_sample_${Date.now()}.pdf`, mimeType: 'application/pdf', fileData: arrayBufferToBase64(await sample.save()) })
+  });
+  const result = await response.json();
+  if (result.status !== 'success') throw new Error(result.message || 'Upload failed.');
+  const { error } = await supabaseClient.from('subjects')
+    .update({ preview_path: `${result.fileId}:${sample.getPageCount()}`, preview_source: used.join(',') })
+    .eq('id', sub.id);
+  if (error) throw error;
+}
+
+async function makeMissingSamples(button) {
+  const status = document.getElementById('sample-status');
+  button.disabled = true;
+  await fetchStreamsAndSubjects();
+  const todo = globalSubjects.filter(needsSample);
+  const failed = [];
+  for (let i = 0; i < todo.length; i++) {
+    status.textContent = `Making sample ${i + 1} of ${todo.length}: ${todo[i].subject_name}. Keep this page open.`;
+    try { await makeSample(todo[i]); }
+    catch (e) { console.error(e); failed.push(todo[i].subject_name); }
+  }
+  await fetchStreamsAndSubjects();
+  status.textContent = !todo.length ? 'Nothing to do: no paid book is missing a sample.'
+    : `Done: ${todo.length - failed.length} made.` + (failed.length ? ` Failed: ${failed.join(', ')}` : '');
+  button.disabled = false;
 }

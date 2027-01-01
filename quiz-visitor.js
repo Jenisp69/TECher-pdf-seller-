@@ -138,7 +138,7 @@
       if (error && error.code === 'PGRST202') return;      // database part not installed yet: stay hidden
       if (error || !data || data.ok !== true) return showError();
       questions = data.questions || [];
-      showLinks(questions.length > 0);
+      showLinks(true);                                   // like students: always there, even with no questions yet
       render();
     } catch (e) {
       showError();
@@ -147,7 +147,10 @@
 
   /* ---------- the quiz page: only the quiz is shown while it is open ---------- */
   const links = document.querySelectorAll('[data-vq]');
-  function showLinks(on) { links.forEach((a) => { a.hidden = !on; }); }
+  function showLinks(on) {
+    links.forEach((a) => { a.hidden = !on; });
+    document.getElementById('visitor-quiz-banner')?.classList.toggle('hidden', !on || document.body.classList.contains('vq-open'));
+  }
 
   const style = document.createElement('style');
   style.textContent = '[data-vq][hidden]{display:none!important}' +
@@ -157,6 +160,7 @@
   function setOpen(open) {
     document.body.classList.toggle('vq-open', open);
     section.classList.toggle('hidden', !open);
+    document.getElementById('visitor-quiz-banner')?.classList.toggle('hidden', open);
     links.forEach((a) => { if (open) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (open) { window.scrollTo(0, 0); document.getElementById('vq-heading').focus({ preventScroll: true }); }
   }

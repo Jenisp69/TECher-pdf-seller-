@@ -847,6 +847,16 @@ function renderCard(subject, container, cardType) {
     </div>
   `;
 
+  if ((cardType === 'missing' || cardType === 'guest_premium') && previewIds.has(subject.id)) {
+    const sample = document.createElement('button');
+    sample.type = 'button';
+    sample.className = 'btn-card-action free';
+    sample.style.marginTop = '8px';
+    sample.textContent = 'Read 5-page sample';
+    sample.addEventListener('click', () => openGuestPreview(subject.id));
+    card.querySelector('.card-footer-action').appendChild(sample);
+  }
+
   const btn = card.querySelector('button');
   if (btn && onActivate) btn.addEventListener('click', onActivate);
 
@@ -890,6 +900,17 @@ function confirmPaymentRequest() {
 // The server function get_book_preview hands out only that piece.
 let previewRun = 0;   // lets a slow, older preview know that it has been replaced
 
+// paid books that have a 5-page sample
+let previewIds = new Set();
+(async () => {
+  try {
+    const { data } = await supabaseClient.rpc('get_preview_ids');
+    if (!Array.isArray(data) || !data.length) return;
+    previewIds = new Set(data);
+    if (allSubjectsCache.length) applyCatalogFilters();
+  } catch (e) { /* no samples: cards look as before */ }
+})();
+
 async function openGuestPreview(subjectId) {
   const subject = allSubjectsCache.find(s => s.id === subjectId);
   if (!subject || openingBook) return;
@@ -898,7 +919,8 @@ async function openGuestPreview(subjectId) {
   try {
     const { data, error } = await supabaseClient.rpc('get_book_preview', { p_subject_id: subject.id });
     if (error || !data || data.ok !== true) {
-      openAuthModal('login');   // no preview available: same as before
+      if (currentStudentUser) alert('The sample is not available right now. Please try again later.');
+      else openAuthModal('login');
       return;
     }
 
@@ -907,6 +929,7 @@ async function openGuestPreview(subjectId) {
     if (typeof window.initReader !== 'function') return;
 
     const run = ++previewRun;
+    const who = currentStudentUser?.id;
     openingBook = false;   // do not block other books while the pages download
     await window.initReader({
       studentName: 'Guest User',
@@ -919,12 +942,13 @@ async function openGuestPreview(subjectId) {
       sessionToken: ''
     });
 
-    if (run !== previewRun || currentStudentUser) return;   // another book is open by now
+    if (run !== previewRun || currentStudentUser?.id !== who) return;   // another book is open by now
 
     const shown = Number(data.path.split(':')[1]) || 0;
     const viewer = document.getElementById('viewer-container');
     if (viewer && document.getElementById('pdf-pages-list') && Number(subject.total_pages) > shown) {
-      viewer.appendChild(buildPreviewEnd(shown, subject.total_pages));
+      const paid = !(subject.is_free === true || Number(subject.price_npr) === 0);
+      viewer.appendChild(buildPreviewEnd(shown, subject, paid));
     }
   } finally {
     openingBook = false;
@@ -932,25 +956,29 @@ async function openGuestPreview(subjectId) {
 }
 
 // The "log in to keep reading" box under the last preview page
-function buildPreviewEnd(shown, total) {
+function buildPreviewEnd(shown, subject, paid) {
+  const total = subject.total_pages;
   const box = document.createElement('div');
   box.id = 'preview-end';
   box.style.cssText = 'width:100%;max-width:520px;margin:0 auto;padding:32px 20px 110px;text-align:center;color:var(--text-main)';
 
   const title = document.createElement('h3');
-  title.textContent = 'Keep reading for free';
+  title.textContent = paid ? 'End of sample' : 'Keep reading for free';
   const text = document.createElement('p');
-  text.textContent = `That was ${shown} of ${total} pages. The whole book is free, just log in or create an account.`;
+  text.textContent = paid
+    ? `That was ${shown} of ${total} pages. The full book costs NPR ${Number(subject.price_npr || 0)}.`
+    : `That was ${shown} of ${total} pages. The whole book is free, just log in or create an account.`;
   text.style.cssText = 'margin:8px 0 18px;color:var(--text-muted)';
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn-primary-glass';
-  button.textContent = `Log in to read all ${total} pages`;
+  button.textContent = !paid ? `Log in to read all ${total} pages` : (currentStudentUser ? 'Buy / Enroll' : 'Log in to unlock');
   button.addEventListener('click', (e) => {
     e.stopPropagation();
     document.getElementById('back-to-dash-btn')?.click();
-    openAuthModal('login');
+    if (paid && currentStudentUser) openPaymentModal(subject.id);
+    else openAuthModal('login');
   });
 
   box.append(title, text, button);
@@ -962,6 +990,7 @@ async function openCourseViewer(student, subjectId) {
   const subject = allSubjectsCache.find(s => s.id === subjectId);
   if (!subject || openingBook) return;
   openingBook = true;
+  previewRun++;   // a sample still loading must not add its end box to this book
 
   try {
     const sessionToken = sessionStorage.getItem('sessionToken') || student?.active_session_token || '';

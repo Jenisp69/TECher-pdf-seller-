@@ -93,3 +93,31 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+// Home page: feedback the teacher approved. Written by the public, so plain text only.
+document.addEventListener('DOMContentLoaded', async () => {
+  const section = document.getElementById('public-feedback');
+  const list = document.getElementById('public-feedback-list');
+  if (!section || !list) return;
+  try {
+    const { data, error } = await supabaseClient.rpc('get_public_feedback');
+    if (error || !Array.isArray(data) || !data.length) return;
+    data.forEach((item) => {
+      const card = document.createElement('article');
+      card.className = 'glass-card';
+      card.style.padding = '16px';
+      const stars = document.createElement('div');
+      const rating = Math.min(5, Math.max(0, Number(item.rating) || 0));
+      stars.textContent = '★'.repeat(rating) + '☆'.repeat(5 - rating);
+      stars.style.color = 'var(--star-on)';
+      stars.setAttribute('aria-label', rating + ' out of 5 stars');
+      const text = document.createElement('p');
+      text.textContent = item.comment;
+      text.style.cssText = 'margin:8px 0;overflow-wrap:anywhere';
+      const name = document.createElement('b');
+      name.textContent = item.name;
+      card.append(stars, text, name);
+      list.appendChild(card);
+    });
+    section.classList.remove('hidden');
+  } catch (e) { /* the page works without this section */ }
+});
